@@ -1,0 +1,2 @@
+contrast,spearman_delta,spearman_ci_low,spearman_ci_high,acc_sd_delta,acc_sd_ci_low,acc_sd_ci_high,official_average_delta,official_average_ci_low,official_average_ci_high
+quad_semcor - quad_none,0.039361792208950086,0.011204233345453906,0.06776092918970636,0.04591836734693877,0.01870748299319735,0.0731292517006803,0.042640079777944484,0.019467505114598008,0.0655519271458509

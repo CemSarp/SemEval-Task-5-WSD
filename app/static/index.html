@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sense Plausibility Lab</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">≈</span>
+      <div>
+        <h1>Sense Plausibility Lab</h1>
+        <p class="sub">Group 20 · SemEval-2026 Task 5 · DeBERTa-v3-large + LoRA + QuadPool + SemCor</p>
+      </div>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite">
+      <span class="dot"></span><span class="status-text">Connecting…</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab" aria-selected="true" data-tab="try">Try a story</button>
+    <button role="tab" class="tab" aria-selected="false" data-tab="explore">Explore the data</button>
+    <button role="tab" class="tab" aria-selected="false" data-tab="results">Experiment results</button>
+  </nav>
+
+  <main>
+    <!-- ============================== TRY ============================== -->
+    <section id="tab-try" class="panel" role="tabpanel">
+      <div class="try-grid">
+        <form id="try-form" class="card form" autocomplete="off">
+          <div class="form-head">
+            <h2>Your story</h2>
+            <div class="form-actions-top">
+              <button type="button" class="btn ghost" id="btn-example">Random test story</button>
+              <button type="button" class="btn ghost" id="btn-clear">Clear</button>
+            </div>
+          </div>
+
+          <label class="field">
+            <span class="label">Ambiguous word <em>(homonym)</em></span>
+            <input id="f-homonym" name="homonym" required maxlength="60" placeholder="e.g. potential">
+          </label>
+          <label class="field">
+            <span class="label">Context <em>(the sentences before)</em></span>
+            <textarea id="f-precontext" name="precontext" rows="3" maxlength="2000" placeholder="The old machine hummed in the corner of the workshop. …"></textarea>
+          </label>
+          <label class="field">
+            <span class="label">Sentence with the word</span>
+            <input id="f-sentence" name="sentence" required maxlength="600" placeholder="The potential couldn't be measured.">
+            <span class="hint" id="marker-hint"></span>
+          </label>
+          <label class="field">
+            <span class="label">Ending <em>(optional — leave empty for an open-ended story)</em></span>
+            <textarea id="f-ending" name="ending" rows="2" maxlength="1000"></textarea>
+          </label>
+
+          <div class="senses" id="senses"></div>
+          <button type="button" class="btn ghost small" id="btn-add-sense">+ Add another sense</button>
+
+          <div class="form-actions">
+            <button type="submit" class="btn primary" id="btn-rate">Rate the senses</button>
+            <span class="hint" id="rate-hint"></span>
+          </div>
+        </form>
+
+        <div class="card output" id="try-output" aria-live="polite">
+          <div class="empty">
+            <h2>How plausible is each meaning?</h2>
+            <p>Write a short story, or load a random one from the test set, then press <strong>Rate the senses</strong>.
+              The model gives each meaning a score from <strong>1</strong> (impossible) to <strong>5</strong> (clearly meant).</p>
+            <ol class="howto">
+              <li>The story is marked with <code>[PRE]</code>, <code>[HOM]</code> and <code>[END]</code> tokens.</li>
+              <li>DeBERTa-v3-large reads the story together with one meaning at a time.</li>
+              <li>The QuadPool head turns four token vectors into one rating.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== EXPLORE ============================== -->
+    <section id="tab-explore" class="panel" role="tabpanel" hidden>
+      <div class="explore-grid">
+        <aside class="card list-card">
+          <div class="seg" role="group" aria-label="Split">
+            <button class="seg-btn" aria-pressed="true" data-split="test">Test</button>
+            <button class="seg-btn" aria-pressed="false" data-split="dev">Dev</button>
+          </div>
+          <input id="search" class="search" type="search" placeholder="Search a word or meaning…" aria-label="Search setups">
+          <p class="list-meta" id="list-meta"></p>
+          <ul id="setup-list" class="setup-list"></ul>
+        </aside>
+        <div id="setup-view" class="card setup-view">
+          <div class="empty"><h2>Pick a setup</h2><p>Each setup is one context and one ambiguous word, told three ways (two endings and one open-ended version) and rated for two meanings.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== RESULTS ============================== -->
+    <section id="tab-results" class="panel" role="tabpanel" hidden>
+      <div class="kpis" id="kpis"></div>
+      <div class="charts">
+        <div class="card chart-card">
+          <h2>What helps? The 2×2 experiment</h2>
+          <p class="chart-sub">Dev official average per arm. Bars are the mean of three seeds, dots are single seeds.</p>
+          <div id="chart-arms" class="chart"></div>
+        </div>
+        <div class="card chart-card">
+          <h2>Paired contrasts</h2>
+          <p class="chart-sub">Change in dev official average with a 95% setup-bootstrap interval. Crossing zero = not proven.</p>
+          <div id="chart-contrasts" class="chart"></div>
+        </div>
+        <div class="card chart-card wide">
+          <h2>Learning curves</h2>
+          <p class="chart-sub">Dev official average after each AmbiStory epoch, mean of three seeds. Colour = SemCor stage, dashes = CLS head.</p>
+          <div id="chart-curves" class="chart"></div>
+        </div>
+        <div class="card chart-card wide">
+          <h2>Where this lands on the official leaderboard</h2>
+          <p class="chart-sub">Official test score (mean of Spearman and Acc@SD), top 14 of 27 teams. Ours is a post-competition run of the locked model.</p>
+          <div id="chart-leaderboard" class="chart"></div>
+        </div>
+      </div>
+      <details class="card table-card">
+        <summary>All twelve runs as a table</summary>
+        <div class="table-wrap"><table id="runs-table"></table></div>
+      </details>
+    </section>
+  </main>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <footer class="foot">Scores come from the locked model in <code>artifacts/stage2_final_refit.pt</code>. Report: <code>report/Group20_final_report.docx</code>.</footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>

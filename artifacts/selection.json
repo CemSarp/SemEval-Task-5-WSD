@@ -1,0 +1,35 @@
+{
+  "complete": true,
+  "experiment_fingerprint": "1f2c6119b380776a",
+  "env": {
+    "torch": "2.8.0a0+gitunknown",
+    "transformers": "4.49.0",
+    "peft": "0.15.2",
+    "nltk": "3.10.3",
+    "numpy": "2.2.3",
+    "scikit-learn": "1.9.1"
+  },
+  "arm": "quad_semcor",
+  "pooling": "quad",
+  "intermediate": "semcor",
+  "best_epoch": 11,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "stage1_checkpoint": "artifacts/stage1_semcor_quad_s42.pt",
+  "stage1_key": "689078e520cddc51",
+  "calibration": "setup_mean",
+  "calibration_uses_gold": false,
+  "dev_metrics": {
+    "spearman": 0.7634149098528574,
+    "acc_sd": 0.8560090702947845,
+    "official_average": 0.8097119900738209
+  },
+  "transform": {
+    "alpha": 1.0,
+    "scale": 1.0,
+    "shift": 0.0
+  }
+}

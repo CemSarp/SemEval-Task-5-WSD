@@ -1,0 +1,10 @@
+# Local demo app (python -m app). Same model pins as the notebooks.
+torch>=2.4
+transformers==4.49.0
+peft==0.15.2
+sentencepiece
+protobuf
+numpy
+pandas
+fastapi>=0.110
+uvicorn[standard]>=0.29

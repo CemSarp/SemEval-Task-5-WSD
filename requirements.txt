@@ -1,0 +1,21 @@
+# Notebooks (training + evaluation) and scripts/. The app has its own, smaller list in app/requirements.txt.
+# transformers and peft are pinned to the versions the reported runs used; the checkpoints depend on peft's
+# trainable-token parameter names.
+torch>=2.4
+transformers==4.49.0
+peft==0.15.2
+sentencepiece
+protobuf
+accelerate
+sentence-transformers>=3.0
+nltk>=3.9
+xgboost>=2.0
+scikit-learn>=1.5
+scipy
+numpy
+pandas
+matplotlib
+seaborn
+ipykernel
+nbformat
+nbconvert

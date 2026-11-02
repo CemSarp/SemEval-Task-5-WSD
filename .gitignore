@@ -1,0 +1,22 @@
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.venv/
+.ipynb_checkpoints/
+
+# Editors, OS, local tool config
+.DS_Store
+.vscode/
+.idea/
+.claude/
+
+# Data is downloaded by the notebooks and the app (AmbiStory, SemCor, WordNet)
+data/
+
+# Model checkpoints are 30-65 MB each; share stage2_final_refit.pt as a release asset
+*.pt
+*.tmp
+*.part
+
+# Dry-run outputs are regenerated in a few minutes
+artifacts_dry_run/
