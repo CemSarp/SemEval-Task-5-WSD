@@ -190,6 +190,16 @@ The app has four tabs:
 | **Experiment results.** Key findings in plain words, the 2×2 experiment, paired contrasts, learning curves, the calibration check, ended vs. open-ended stories and the official leaderboard. Hover for exact numbers. | **How it works.** The whole project on one page: the task, the marked-up input, the model, the two training stages, an interactive Acc@SD example, the test-set protocol and a glossary. |
 | ![Experiment results](docs/images/app_results.jpg) | ![How it works](docs/images/app_guide.jpg) |
 
+### Deploying it as a Hugging Face Space
+
+`deploy/huggingface/` holds a Dockerfile for a free CPU Space. It clones this repository at a fixed commit,
+downloads the released weights and bakes in DeBERTa-v3-large and AmbiStory, so the Space only has to load the model
+when it wakes up. After `hf auth login`:
+
+```bash
+python scripts/deploy_space.py <hf-user>/sense-plausibility-lab
+```
+
 ### Model weights
 
 The app loads `artifacts/stage2_final_refit.pt` (65 MB: the LoRA adapters, marker embeddings and head of the locked
