@@ -190,14 +190,17 @@ The app has four tabs:
 | **Experiment results.** Key findings in plain words, the 2×2 experiment, paired contrasts, learning curves, the calibration check, ended vs. open-ended stories and the official leaderboard. Hover for exact numbers. | **How it works.** The whole project on one page: the task, the marked-up input, the model, the two training stages, an interactive Acc@SD example, the test-set protocol and a glossary. |
 | ![Experiment results](docs/images/app_results.jpg) | ![How it works](docs/images/app_guide.jpg) |
 
-### Deploying it as a Hugging Face Space
+### Public deployment (Google Cloud Run)
 
-`deploy/huggingface/` holds a Dockerfile for a free CPU Space. It clones this repository at a fixed commit,
-downloads the released weights and bakes in DeBERTa-v3-large and AmbiStory, so the Space only has to load the model
-when it wakes up. After `hf auth login`:
+`deploy/Dockerfile` builds a CPU image that clones this repository at a fixed commit, downloads the released weights
+and bakes in DeBERTa-v3-large and AmbiStory. `scripts/deploy_cloudrun.py` builds it with Cloud Build and deploys a
+public service that scales to zero and is capped at one instance. The app limits requests per IP, bans flooding
+addresses for an hour, caps request size and returns "busy" when too many requests wait for the model
+(`app/guard.py`).
 
 ```bash
-python scripts/deploy_space.py <hf-user>/sense-plausibility-lab
+gcloud auth login && gcloud config set project <project-id>
+python scripts/deploy_cloudrun.py
 ```
 
 ### Model weights

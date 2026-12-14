@@ -96,7 +96,7 @@ class ModelHolder:
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(8)  # requests allowed to wait for the model; more get a 503
 
-    def start(self):
+    def start(self, wait=False):
         if not self.enabled:
             self.stage = "disabled (--no-model)"
             return
@@ -104,7 +104,10 @@ class ModelHolder:
             self.error = f"Weights not found at {self.weights}. See README → Model weights."
             self.stage = "missing weights"
             return
-        threading.Thread(target=self._load, daemon=True).start()
+        if wait:
+            self._load()
+        else:
+            threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self):
         try:
@@ -154,7 +157,7 @@ class ScoreSetupIn(BaseModel):
 
 
 # ---------------------------------------------------------------- app
-def create_app(weights, device="auto", load_model=True, behind_proxy=False):
+def create_app(weights, device="auto", load_model=True, behind_proxy=False, wait_for_model=False):
     holder = ModelHolder(weights, device, load_model)
     guard = Guard(behind_proxy)
     frames = {split: load_split(split) for split in SPLITS}
@@ -177,7 +180,7 @@ def create_app(weights, device="auto", load_model=True, behind_proxy=False):
 
     @app.on_event("startup")
     def _start_model():
-        holder.start()
+        holder.start(wait=wait_for_model)
 
     def frame(split):
         if split not in frames:
