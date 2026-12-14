@@ -8,11 +8,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.guard import MAX_BODY, Guard
 from app.model import build_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +94,7 @@ class ModelHolder:
         self.weights, self.device, self.enabled = Path(weights), device, enabled
         self.model, self.error, self.stage = None, None, "not started"
         self.lock = threading.Lock()
+        self.slots = threading.BoundedSemaphore(8)  # requests allowed to wait for the model; more get a 503
 
     def start(self):
         if not self.enabled:
@@ -122,8 +124,13 @@ class ModelHolder:
 
     def score(self, narratives, senses):
         model = self.require()
-        with self.lock:  # one forward pass at a time keeps memory predictable on laptops
-            return model.score(narratives, senses)
+        if not self.slots.acquire(blocking=False):
+            raise HTTPException(503, "The model is busy right now; try again in a few seconds.", headers={"Retry-After": "5"})
+        try:
+            with self.lock:  # one forward pass at a time keeps memory predictable on laptops
+                return model.score(narratives, senses)
+        finally:
+            self.slots.release()
 
 
 # ---------------------------------------------------------------- API schemas
@@ -147,13 +154,21 @@ class ScoreSetupIn(BaseModel):
 
 
 # ---------------------------------------------------------------- app
-def create_app(weights, device="auto", load_model=True):
+def create_app(weights, device="auto", load_model=True, behind_proxy=False):
     holder = ModelHolder(weights, device, load_model)
+    guard = Guard(behind_proxy)
     frames = {split: load_split(split) for split in SPLITS}
     app = FastAPI(title="AmbiStory plausibility demo", docs_url="/api/docs", redoc_url=None)
 
     @app.middleware("http")
     async def no_stale_assets(request, call_next):
+        if request.url.path.startswith("/api/"):
+            if int(request.headers.get("content-length") or 0) > MAX_BODY:
+                return JSONResponse({"detail": "Request too large."}, status_code=413)
+            denied = guard.check(guard.client_ip(request), "api")
+            if denied:
+                status, message, wait = denied
+                return JSONResponse({"detail": message}, status_code=status, headers={"Retry-After": str(wait)})
         # The page is tiny; always revalidating keeps it in sync after a git pull.
         response = await call_next(request)
         if not request.url.path.startswith("/api/"):
@@ -178,6 +193,10 @@ def create_app(weights, device="auto", load_model=True):
             "weights": str(holder.weights.relative_to(ROOT)) if holder.weights.is_relative_to(ROOT) else str(holder.weights),
             "device": holder.model.meta["device"] if holder.model else None,
         }
+
+    @app.get("/api/whoami", include_in_schema=False)
+    def whoami(request: Request):
+        return {"client": guard.client_ip(request)}  # the address the rate limiter sees (lets us check the proxy setup)
 
     @app.get("/api/meta")
     def meta():
@@ -237,17 +256,20 @@ def create_app(weights, device="auto", load_model=True):
                 "sentence": first["sentence"], "stories": stories}
 
     @app.post("/api/score_setup")
-    def score_setup(body: ScoreSetupIn):
+    def score_setup(body: ScoreSetupIn, request: Request):
         df = frame(body.split)
         group = df[df["setup_id"] == body.setup_id]
         if group.empty:
             raise HTTPException(404, "setup not found")
+        guard.charge(request, "model", len(group))
         built = [build_inputs(r.precontext, r.sentence, r.ending, r.homonym, r.judged_meaning, r.example_sentence) for r in group.itertuples()]
         scores = holder.score([n for n, _, _ in built], [s for _, s, _ in built])
         return {"rows": [{"id": row_id, "live": float(score)} for row_id, score in zip(group["id"], scores)]}
 
     @app.post("/api/predict")
-    def predict(body: PredictIn):
+    def predict(body: PredictIn, request: Request):
+        n_parts = min(16, len(split_sentences(body.precontext)) + len(split_sentences(body.ending))) if body.explain else 0
+        guard.charge(request, "model", len(body.senses) * (1 + n_parts))
         built = [build_inputs(body.precontext, body.sentence, body.ending, body.homonym, s.meaning, s.example) for s in body.senses]
         model = holder.require()
         scores = holder.score([n for n, _, _ in built], [s for _, s, _ in built])

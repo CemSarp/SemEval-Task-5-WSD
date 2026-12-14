@@ -20,9 +20,11 @@ def main():
                         help="checkpoint written by the notebook's final refit")
     parser.add_argument("--device", default="auto", help="auto picks cuda, then mps, then cpu")
     parser.add_argument("--no-model", action="store_true", help="browse data and results without loading the model")
+    parser.add_argument("--behind-proxy", action="store_true",
+                        help="rate-limit by the last X-Forwarded-For hop (set when a reverse proxy such as Hugging Face Spaces is in front)")
     args = parser.parse_args()
 
-    app = create_app(Path(args.weights), device=args.device, load_model=not args.no_model)
+    app = create_app(Path(args.weights), device=args.device, load_model=not args.no_model, behind_proxy=args.behind_proxy)
     print(f"Open http://{args.host}:{args.port}  (the model loads in the background; status is shown in the page)")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 

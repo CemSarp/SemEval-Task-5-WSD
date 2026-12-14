@@ -28,4 +28,4 @@ RUN curl -fsSL -o artifacts/stage2_final_refit.pt \
     python -c "from app.server import ensure_split; [ensure_split(s) for s in ('dev', 'test')]"
 
 EXPOSE 7860
-CMD ["python", "-m", "app", "--host", "0.0.0.0", "--port", "7860", "--device", "cpu"]
+CMD ["python", "-m", "app", "--host", "0.0.0.0", "--port", "7860", "--device", "cpu", "--behind-proxy"]
