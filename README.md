@@ -181,10 +181,14 @@ The first start downloads `microsoft/deberta-v3-large` (~0.9 GB) and the AmbiSto
 model loads in under a minute. Options: `--port`, `--device cpu|mps|cuda`, `--weights PATH`, and `--no-model` to browse
 data and results only.
 
-| Try a story | Explore the data | Experiment results |
-|:---:|:---:|:---:|
-| ![Try a story](docs/images/app_try.jpg) | ![Explore](docs/images/app_explore.jpg) | ![Results](docs/images/app_results.jpg) |
-| Rate any meaning for your own story, and see the marked-up input the model reads | Every dev/test setup with human ratings, the Acc@SD band, saved and live predictions | Interactive 2×2 results, contrasts, learning curves and leaderboard |
+The app has four tabs:
+
+| | |
+|---|---|
+| **Try a story.** Write a story (or pick the *bank*, *pitch* or *tips* example) and rate up to four meanings. The app shows which context or ending sentences pushed each rating up or down (leave-one-sentence-out), and **What if the ending changed?** rescores the story with other endings side by side. | **Explore the data.** Every dev/test setup with the five human ratings, the Acc@SD band and the saved predictions. A split overview plots prediction vs. human average for all rows (click a dot to open it) and shows that the model avoids extreme scores. Sort by error, filter to setups with misses, or send any story to *Try* to experiment with it. |
+| ![Try a story](docs/images/app_try.jpg) | ![Explore the data](docs/images/app_explore.jpg) |
+| **Experiment results.** Key findings in plain words, the 2×2 experiment, paired contrasts, learning curves, the calibration check, ended vs. open-ended stories and the official leaderboard. Hover for exact numbers. | **How it works.** The whole project on one page: the task, the marked-up input, the model, the two training stages, an interactive Acc@SD example, the test-set protocol and a glossary. |
+| ![Experiment results](docs/images/app_results.jpg) | ![How it works](docs/images/app_guide.jpg) |
 
 ### Model weights
 

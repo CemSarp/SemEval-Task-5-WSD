@@ -1,6 +1,7 @@
 """FastAPI backend for the local demo: live scoring, dataset explorer and experiment results."""
 
 import json
+import re
 import threading
 import urllib.request
 from pathlib import Path
@@ -69,6 +70,19 @@ def load_split(split):
     return df
 
 
+def split_sentences(text):
+    # ponytail: punctuation split; fine for AmbiStory's short plain sentences, use a real tokenizer if abbreviations matter
+    return [part for part in re.split(r"(?<=[.!?])\s+", text.strip()) if part]
+
+
+def split_metrics(df):
+    """Official metrics of the saved predictions on a set of rows (Spearman via ranked Pearson, Acc@SD)."""
+    rho = float(df["saved"].rank().corr(df["average"].rank()))
+    acc = float(df["hit"].mean())
+    return {"n": len(df), "spearman": rho, "acc_sd": acc, "official_average": (rho + acc) / 2,
+            "mae": float((df["saved"] - df["average"]).abs().mean())}
+
+
 def read_csv(path):
     return pd.read_csv(path).replace({np.nan: None}).to_dict(orient="records") if path.exists() else []
 
@@ -124,6 +138,7 @@ class PredictIn(BaseModel):
     ending: str = Field(default="", max_length=1000)
     homonym: str = Field(min_length=1, max_length=60)
     senses: list[SenseIn] = Field(min_length=1, max_length=4)
+    explain: bool = False
 
 
 class ScoreSetupIn(BaseModel):
@@ -236,13 +251,49 @@ def create_app(weights, device="auto", load_model=True):
         built = [build_inputs(body.precontext, body.sentence, body.ending, body.homonym, s.meaning, s.example) for s in body.senses]
         model = holder.require()
         scores = holder.score([n for n, _, _ in built], [s for _, s, _ in built])
-        return {
+        out = {
             "marker": built[0][2],
             "narrative": built[0][0],
             "results": [
                 {"sense": sense, "score": float(score), "tokens": model.token_count(narrative, sense)}
                 for (narrative, sense, _), score in zip(built, scores)
             ],
+        }
+        if body.explain:
+            out["explanation"] = explain(body, scores)
+        return out
+
+    def explain(body, base):
+        """Leave-one-sentence-out: effect = score with the sentence minus score without it, per sense."""
+        parts = [("context", t) for t in split_sentences(body.precontext)] + [("ending", t) for t in split_sentences(body.ending)]
+        parts = parts[:16]  # bounds the cost: at most 16 x 4 extra forward passes
+        built = []
+        for i in range(len(parts)):
+            pre = " ".join(t for j, (k, t) in enumerate(parts) if k == "context" and j != i)
+            end = " ".join(t for j, (k, t) in enumerate(parts) if k == "ending" and j != i)
+            built += [build_inputs(pre, body.sentence, end, body.homonym, s.meaning, s.example) for s in body.senses]
+        if not built:
+            return []
+        without = holder.score([n for n, _, _ in built], [s for _, s, _ in built]).reshape(len(parts), len(body.senses))
+        return [{"part": kind, "text": text, "effect": [float(b - w) for b, w in zip(base, row)]}
+                for (kind, text), row in zip(parts, without)]
+
+    @app.get("/api/summary")
+    def summary(split: str = "test"):
+        """Whole-split view of the saved predictions: metrics, story-type breakdown, gold bins and every row."""
+        df = frame(split)
+        df = df[df["saved"].notna()]
+        if df.empty:
+            return {"metrics": None, "by_type": {}, "bins": [], "rows": []}
+        df = df.assign(open=df["ending"] == "", gold_bin=df["average"].round().clip(1, 5).astype(int))
+        bins = [{"gold": int(g), "n": len(d), "mean_pred": float(d["saved"].mean()), "mean_gold": float(d["average"].mean()),
+                 "acc_sd": float(d["hit"].mean())} for g, d in df.groupby("gold_bin")]
+        return {
+            "metrics": split_metrics(df),
+            "by_type": {"ended": split_metrics(df[~df["open"]]), "open-ended": split_metrics(df[df["open"]])},
+            "bins": bins,
+            "rows": [[r.id, int(r.setup_id), r.homonym, round(float(r.average), 3), round(float(r.stdev), 3), round(float(r.saved), 3), bool(r.hit), bool(r.open)]
+                     for r in df.itertuples()],
         }
 
     @app.get("/api/example")

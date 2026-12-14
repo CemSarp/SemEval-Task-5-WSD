@@ -126,12 +126,27 @@ async function pollStatus() {
 }
 
 // ---------------------------------------------------------------- tabs
-$$(".tab").forEach((tab) => tab.addEventListener("click", () => {
-  $$(".tab").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
-  $$(".panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${tab.dataset.tab}`; });
-  if (tab.dataset.tab === "explore" && !exploreLoaded) loadSetups();
-  if (tab.dataset.tab === "results" && !resultsLoaded) loadResults();
-}));
+const TABS = ["try", "explore", "results", "guide"];
+function showTab(name, anchor = null) {
+  $$(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+  $$(".panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; });
+  if (name === "explore" && !exploreLoaded) loadSetups();
+  if (name === "results" && !resultsLoaded) loadResults();
+  if (anchor) document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth" });
+  else window.scrollTo({ top: 0 });
+}
+function route() {
+  const hash = location.hash.slice(1);
+  if (TABS.includes(hash)) showTab(hash);
+  else if (hash.startsWith("g-")) showTab("guide", hash); // in-page links of the guide
+  else showTab("try");
+}
+$$(".tab").forEach((tab) => tab.addEventListener("click", () => { location.hash = tab.dataset.tab; }));
+window.addEventListener("hashchange", route);
+
+// Plain-words reading of a 1-5 score, matching the annotation scale.
+const scoreWord = (v) => (v < 1.75 ? "does not fit" : v < 2.5 ? "unlikely" : v < 3.5 ? "possible" : v < 4.25 ? "likely" : "clearly meant");
+const SENSE_COLORS = ["--series-1", "--series-2", "--series-3", "--ink-2"];
 
 // ================================================================= TRY
 const senseBox = $("#senses");
@@ -187,21 +202,73 @@ function updateRateButton() {
   $("#rate-hint").textContent = modelReady ? "" : "Waiting for the model to load…";
 }
 
+const PRESETS = [
+  {
+    label: "bank", note: "The ending confirms the river meaning.",
+    homonym: "bank",
+    precontext: "Maya packed a picnic and her fishing rod. She walked along the quiet trail for an hour until she heard water.",
+    sentence: "She finally sat down on the bank.",
+    ending: "Dragonflies hovered over the reeds while she cast her line into the current.",
+    senses: [
+      { meaning: "sloping land beside a body of water", example: "They pulled the canoe up on the bank." },
+      { meaning: "a financial institution that accepts deposits and lends money", example: "He cashed a cheque at the bank." },
+    ],
+    alternatives: ["She opened an account, signed the forms and left with a new debit card.", ""],
+  },
+  {
+    label: "pitch", note: "No ending, so both meanings stay possible. Scroll down and compare the two endings.",
+    homonym: "pitch",
+    precontext: "Daniel had practised for this day all winter. He arrived early and stretched his arm. Everyone was watching him closely.",
+    sentence: "Everyone waited for his pitch.",
+    ending: "",
+    senses: [
+      { meaning: "the act of throwing a baseball to the batter", example: "The first pitch was a fastball." },
+      { meaning: "a persuasive talk meant to sell an idea or product", example: "She gave a sales pitch to the investors." },
+    ],
+    alternatives: ["He wound up, and the ball smacked into the catcher's glove.", "He clicked to the first slide and explained why his app would make them money."],
+  },
+  {
+    label: "tips", note: "A restaurant story, but the ending shows that advice was meant. Compare it with an ending about money.",
+    homonym: "tips",
+    precontext: "Lena had worked at the diner for ten years. A new waiter, Sam, kept mixing up orders on his first day. During the quiet hour after lunch, Lena sat down with him.",
+    sentence: "She shared some valued tips with the waiter.",
+    ending: "By dinner, Sam was writing every order down and carrying three plates at once.",
+    senses: [
+      { meaning: "useful pieces of practical advice", example: "Here are some tips for saving money." },
+      { meaning: "money given to a server for good service", example: "He left a generous tip on the table." },
+    ],
+    alternatives: ["She slid the coins from the jar across the table and told him he had earned them.", ""],
+  },
+];
+let presetNote = null;
+$("#presets").append(...PRESETS.map((preset) => el("button", {
+  type: "button", class: "chip-btn", title: preset.note,
+  onclick: () => {
+    exampleGold = null;
+    setForm(preset);
+    presetNote = preset.note;
+    $("#alt-1").value = preset.alternatives[0] || "";
+    $("#alt-2").value = preset.alternatives[1] || "";
+    if (modelReady) $("#try-form").requestSubmit();
+  },
+}, preset.label)));
+
 $("#btn-add-sense").addEventListener("click", () => addSense());
-$("#btn-clear").addEventListener("click", () => { exampleGold = null; setForm({}); });
+$("#btn-clear").addEventListener("click", () => { exampleGold = null; presetNote = null; setForm({}); $("#alt-1").value = ""; $("#alt-2").value = ""; });
 $("#btn-example").addEventListener("click", async () => {
   try {
     const ex = await api("/api/example?split=test");
     setForm(ex);
+    presetNote = null;
     exampleGold = ex.senses.map((s) => ({ average: s.average, stdev: s.stdev }));
+    $("#alt-1").value = ""; $("#alt-2").value = "";
   } catch (error) {
     $("#try-output").replaceChildren(el("div", { class: "error-box", text: error.message }));
   }
 });
 
-$("#try-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const body = {
+function readForm() {
+  return {
     homonym: $("#f-homonym").value.trim(),
     precontext: $("#f-precontext").value.trim(),
     sentence: $("#f-sentence").value.trim(),
@@ -209,13 +276,23 @@ $("#try-form").addEventListener("submit", async (event) => {
     senses: $$(".sense", senseBox).map((card) => ({ meaning: $(".s-meaning", card).value.trim(), example: $(".s-example", card).value.trim() }))
       .filter((s) => s.meaning),
   };
+}
+
+$("#try-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = readForm();
+  body.explain = $("#f-explain").checked;
   const out = $("#try-output");
   if (!body.senses.length) { out.replaceChildren(el("div", { class: "error-box", text: "Add at least one meaning." })); return; }
   const gold = exampleGold;
-  out.replaceChildren(el("p", {}, el("span", { class: "spinner" }), " Scoring…"));
+  out.replaceChildren(el("p", {}, el("span", { class: "spinner" }), body.explain ? " Scoring, then removing one sentence at a time…" : " Scoring…"));
+  $("#explain-card").hidden = true;
   try {
     const res = await api("/api/predict", body);
     renderPrediction(res, body, gold);
+    renderExplanation(res, body);
+    $("#compare-card").hidden = false;
+    $("#compare-out").replaceChildren();
   } catch (error) {
     out.replaceChildren(el("div", { class: "error-box", text: error.message }));
   }
@@ -224,6 +301,7 @@ $("#try-form").addEventListener("submit", async (event) => {
 function renderPrediction(res, body, gold) {
   const out = $("#try-output");
   const parts = [el("h2", { text: "Plausibility ratings" })];
+  if (presetNote) parts.push(el("p", { class: "note", text: presetNote }));
   const scores = res.results.map((r) => r.score);
   if (scores.length >= 2) {
     const order = scores.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0]);
@@ -243,8 +321,9 @@ function renderPrediction(res, body, gold) {
     const g = gold && gold[i];
     parts.push(el("div", { class: "result" },
       el("div", { class: "result-head" },
-        el("div", { class: "result-sense" }, `${"ABCD"[i]}. ${sense.meaning}`, sense.example ? el("small", { text: `e.g. “${sense.example}”` }) : null),
-        el("div", { class: "score" }, r.score.toFixed(2), el("small", { text: " / 5" }))),
+        el("div", { class: "result-sense" }, el("span", { class: "tag", style: `background:${cssVar(SENSE_COLORS[i])}`, text: "ABCD"[i] }), sense.meaning,
+          sense.example ? el("small", { text: `e.g. “${sense.example}”` }) : null),
+        el("div", { class: "score" }, r.score.toFixed(2), el("small", { text: " / 5" }), el("span", { class: "score-word", text: scoreWord(r.score) }))),
       scale({ pred: r.score, gold: g ? g.average : null, band: g ? Math.max(g.stdev, 1) : 0 }),
       g ? el("p", { class: "nums" }, `Human average ${g.average.toFixed(2)} (SD ${g.stdev.toFixed(2)}) · `,
         Math.abs(r.score - g.average) < Math.max(g.stdev, 1) ? el("span", { class: "chip hit", text: "within SD" }) : el("span", { class: "chip miss", text: "outside SD" })) : null,
@@ -260,8 +339,81 @@ function renderPrediction(res, body, gold) {
   out.replaceChildren(...parts);
 }
 
+function renderExplanation(res, body) {
+  const card = $("#explain-card");
+  const rows = res.explanation || [];
+  if (!body.explain) return;
+  card.hidden = false;
+  if (!rows.length) {
+    card.replaceChildren(el("h2", { text: "Which sentences mattered?" }),
+      el("p", { class: "chart-sub", text: "Add some context or an ending: the explanation removes those sentences one at a time." }));
+    return;
+  }
+  const scores = res.results.map((r) => r.score);
+  let pick = scores.indexOf(Math.max(...scores));
+  const box = el("div");
+  const draw = () => {
+    const max = Math.max(0.15, ...rows.map((r) => Math.abs(r.effect[pick])));
+    const tint = (v) => `color-mix(in srgb, var(${v >= 0 ? "--good" : "--bad"}) ${Math.round((Math.abs(v) / max) * 38)}%, transparent)`;
+    const span = (r) => hoverable(el("span", { class: "occ", style: `background:${tint(r.effect[pick])}` }, r.text), [
+      r.part === "ending" ? "Ending sentence" : "Context sentence",
+      `Removing it changes meaning ${"ABCD"[pick]} by ${signed(-r.effect[pick], 2)}`,
+      r.effect[pick] >= 0 ? "So it supports this meaning." : "So it argues against this meaning."]);
+    const ctx = rows.filter((r) => r.part === "context"), end = rows.filter((r) => r.part === "ending");
+    const top = [...rows].sort((a, b) => Math.abs(b.effect[pick]) - Math.abs(a.effect[pick]))[0];
+    box.replaceChildren(
+      el("p", { class: "story-occ" }, ...ctx.flatMap((r) => [span(r), " "]), ...highlight(body.sentence, body.homonym), " ",
+        end.length ? el("span", { class: "end-sep", text: "▸" }) : null, " ", ...end.flatMap((r) => [span(r), " "])),
+      el("div", { class: "occ-bars" }, rows.map((r) => {
+        const v = r.effect[pick], w = (Math.abs(v) / max) * 50;
+        return el("div", { class: "occ-row" },
+          el("span", { class: "occ-text", title: r.text, text: (r.part === "ending" ? "Ending · " : "") + r.text }),
+          el("span", { class: "occ-track" }, el("span", { class: `occ-bar ${v >= 0 ? "pos" : "neg"}`, style: v >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%` })),
+          el("span", { class: "occ-val nums", text: signed(v, 2) }));
+      })),
+      el("p", { class: "caption" }, `Biggest influence: “${top.text}” (${signed(top.effect[pick], 2)} for meaning ${"ABCD"[pick]}). `,
+        "Green sentences push this meaning up, red ones push it down. The number is the score with the sentence minus the score without it."));
+  };
+  const tabs = el("div", { class: "seg" }, body.senses.map((s, i) => el("button", {
+    type: "button", class: "seg-btn", "aria-pressed": String(i === pick), title: s.meaning,
+    onclick: (e) => { pick = i; $$(".seg-btn", tabs).forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); draw(); },
+  }, `Meaning ${"ABCD"[i]}`)));
+  card.replaceChildren(el("div", { class: "setup-head" }, el("h2", { text: "Which sentences mattered?" }), tabs),
+    el("p", { class: "chart-sub", text: "We removed each context or ending sentence in turn and scored the story again. The sentence with the word itself is always kept." }), box);
+  draw();
+}
+
+$("#btn-compare").addEventListener("click", async () => {
+  const body = readForm();
+  const out = $("#compare-out");
+  if (!body.senses.length || !body.sentence || !body.homonym) { out.replaceChildren(el("div", { class: "error-box", text: "Fill in the story above first." })); return; }
+  const seen = new Set();
+  const variants = [[body.ending ? "Your ending" : "No ending (your story)", body.ending], ["No ending", ""],
+    ["Other ending 1", $("#alt-1").value.trim()], ["Other ending 2", $("#alt-2").value.trim()]]
+    .filter(([label, text]) => (label.startsWith("Other") ? text : true) && !seen.has(text) && seen.add(text));
+  out.replaceChildren(el("p", {}, el("span", { class: "spinner" }), ` Scoring ${variants.length} versions…`));
+  try {
+    const results = [];
+    for (const [label, ending] of variants) results.push([label, ending, await api("/api/predict", { ...body, ending })]);
+    out.replaceChildren(
+      el("div", { class: "legend" }, body.senses.map((s, i) => el("span", { title: s.meaning },
+        el("i", { class: "k-dot", style: `background:${cssVar(SENSE_COLORS[i])}` }), `${"ABCD"[i]}. ${s.meaning.slice(0, 40)}${s.meaning.length > 40 ? "…" : ""}`))),
+      ...results.map(([label, ending, res]) => {
+        const sc = el("div", { class: "scale" }, el("div", { class: "scale-track" }),
+          res.results.map((r, i) => el("div", { class: "scale-dot", style: `left:${pos(r.score)};background:${cssVar(SENSE_COLORS[i])}`, text: "ABCD"[i] })),
+          el("div", { class: "scale-ticks" }, [1, 2, 3, 4, 5].map((t) => el("span", { text: t }))));
+        return el("div", { class: "variant" },
+          el("div", { class: "row-head" }, el("div", { class: "row-sense" }, label, el("small", { text: ending || "The story stops after the sentence with the word." })),
+            el("div", { class: "nums", text: res.results.map((r, i) => `${"ABCD"[i]} ${r.score.toFixed(2)}`).join(" · ") })),
+          hoverable(sc, [label, ...res.results.map((r, i) => `${"ABCD"[i]}: ${r.score.toFixed(2)} (${scoreWord(r.score)})`)]));
+      }));
+  } catch (error) {
+    out.replaceChildren(el("div", { class: "error-box", text: error.message }));
+  }
+});
+
 // ================================================================= EXPLORE
-let exploreLoaded = false, split = "test", currentSetup = null, searchTimer = null, meta = null;
+let exploreLoaded = false, split = "test", currentSetup = null, searchTimer = null, meta = null, allSetups = [];
 
 $$(".seg-btn").forEach((b) => b.addEventListener("click", () => {
   split = b.dataset.split;
@@ -270,6 +422,16 @@ $$(".seg-btn").forEach((b) => b.addEventListener("click", () => {
   loadSetups();
 }));
 $("#search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadSetups, 200); });
+$("#sort").addEventListener("change", () => renderList());
+$("#only-miss").addEventListener("change", () => renderList());
+// ↑ / ↓ move through the list like a file browser.
+$("#setup-list").addEventListener("keydown", (event) => {
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  event.preventDefault();
+  const items = $$("#setup-list .setup-item");
+  const next = items[items.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1)];
+  if (next) { next.focus(); next.click(); }
+});
 
 async function loadSetups() {
   exploreLoaded = true;
@@ -277,18 +439,107 @@ async function loadSetups() {
   try {
     meta = meta || await api("/api/meta");
     const q = encodeURIComponent($("#search").value);
-    const setups = await api(`/api/setups?split=${split}&q=${q}`);
-    const info = meta[split];
-    $("#list-meta").textContent = `${setups.length} of ${info.setups} setups · ${info.rows} rows · saved predictions: ${info.saved_source}`;
-    list.replaceChildren(...setups.map((s) => el("li", {},
-      el("button", { class: "setup-item", "data-setup": s.setup_id, "aria-current": String(s.setup_id === currentSetup), onclick: () => openSetup(s.setup_id) },
-        el("span", { class: "w", text: s.homonym }),
-        s.hits !== null ? el("span", { class: "badge", title: "rows within the Acc@SD tolerance", text: `${s.hits}/6` }) : null,
-        el("span", { class: "s", text: s.sentence })))));
-    if (!currentSetup && setups.length) openSetup(setups[0].setup_id);
+    const requested = split;
+    loadOverview(requested);
+    allSetups = await api(`/api/setups?split=${requested}&q=${q}`);
+    renderList();
   } catch (error) {
     list.replaceChildren(el("li", { class: "error-box", text: error.message }));
   }
+}
+
+function renderList() {
+  const info = meta[split];
+  let setups = $("#only-miss").checked ? allSetups.filter((s) => s.hits !== null && s.hits < 6) : [...allSetups];
+  const sort = $("#sort").value;
+  if (sort === "worst") setups.sort((a, b) => (b.mae ?? -1) - (a.mae ?? -1));
+  if (sort === "best") setups.sort((a, b) => (a.mae ?? 9) - (b.mae ?? 9));
+  if (sort === "word") setups.sort((a, b) => a.homonym.localeCompare(b.homonym));
+  $("#list-meta").textContent = `${setups.length} of ${info.setups} setups · ${info.rows} rows · saved predictions: ${info.saved_source}`;
+  $("#setup-list").replaceChildren(...setups.map((s) => el("li", {},
+    el("button", { class: "setup-item", "data-setup": s.setup_id, "aria-current": String(s.setup_id === currentSetup), onclick: () => openSetup(s.setup_id) },
+      el("span", { class: "w", text: s.homonym }),
+      s.hits !== null ? el("span", { class: `badge ${s.hits === 6 ? "full" : s.hits <= 3 ? "low" : ""}`, title: "rows within the Acc@SD tolerance", text: `${s.hits}/6` }) : null,
+      s.mae !== null ? el("span", { class: "mae", title: "mean absolute error of the six saved predictions", text: `err ${s.mae.toFixed(2)}` }) : null,
+      el("span", { class: "s", text: s.sentence })))));
+  if (!currentSetup && setups.length) openSetup(setups[0].setup_id);
+}
+
+// ---------------------------------------------------------------- split overview
+const overviewCache = {};
+async function loadOverview(which) {
+  try {
+    const data = overviewCache[which] || (overviewCache[which] = await api(`/api/summary?split=${which}`));
+    if (which !== split) return; // the user switched split while this was loading
+    renderOverview(data);
+  } catch (error) {
+    $("#overview-kpis").replaceChildren(el("div", { class: "error-box", text: error.message }));
+  }
+}
+
+function renderOverview(data) {
+  if (!data.metrics) {
+    $("#overview-sub").textContent = "no saved predictions for this split";
+    ["#overview-kpis", "#chart-scatter", "#chart-bins"].forEach((id) => $(id).replaceChildren());
+    return;
+  }
+  const m = data.metrics, t = data.by_type;
+  $("#overview-sub").textContent = `${split} · ${m.n} rows · saved predictions`;
+  const tiles = [
+    ["Spearman", fmt(m.spearman), "same order as people? 1 = perfect"],
+    ["Acc@SD", fmt(m.acc_sd), "share of rows inside the band"],
+    ["Official average", fmt(m.official_average), "mean of the two"],
+    ["Ended vs open-ended", `${fmt(t.ended.spearman, 2)} / ${fmt(t["open-ended"].spearman, 2)}`, "Spearman by story type"],
+  ];
+  $("#overview-kpis").replaceChildren(...tiles.map(([label, value, note]) => el("div", { class: "mini-kpi" },
+    el("div", { class: "k-label", text: label }), el("div", { class: "k-value", text: value }), el("div", { class: "k-note", text: note }))));
+  chartScatter(data.rows);
+  chartBins(data.bins);
+}
+
+function chartScatter(rows) {
+  const W = 420, H = 330, m = { l: 40, r: 12, t: 10, b: 40 };
+  const s = chartFrame(W, H);
+  const x = (v) => m.l + ((v - 1) / 4) * (W - m.l - m.r);
+  const y = (v) => m.t + (1 - (v - 1) / 4) * (H - m.t - m.b);
+  [1, 2, 3, 4, 5].forEach((t) => s.append(
+    svg("line", { class: "gridline", x1: x(t), x2: x(t), y1: m.t, y2: H - m.b }), svg("line", { class: "gridline", x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }),
+    svg("text", { x: x(t), y: H - m.b + 16, "text-anchor": "middle", text: t }), svg("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end", text: t })));
+  s.append(svg("line", { x1: x(1), y1: y(1), x2: x(5), y2: y(5), class: "axis", "stroke-dasharray": "4 3" }),
+    svg("text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle", text: "human average" }),
+    svg("text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})`, text: "prediction" }));
+  const good = cssVar("--series-1"), bad = cssVar("--bad");
+  rows.forEach(([id, setupId, word, gold, sd, pred, hit, open]) => {
+    const dot = svg("circle", { class: "pt", cx: x(gold), cy: y(pred), r: 3.2, fill: hit ? good : bad, "fill-opacity": hit ? 0.35 : 0.75 });
+    hoverable(dot, [`${word} · setup #${setupId}`, `Human ${gold.toFixed(2)} ± ${sd.toFixed(2)} · predicted ${pred.toFixed(2)}`,
+      `${open ? "Open-ended story" : "Story with an ending"} · ${hit ? "within" : "outside"} the band`, "Click to open"]);
+    dot.addEventListener("click", () => { hideTip(); openSetup(setupId); $("#setup-view").scrollIntoView({ behavior: "smooth" }); });
+    s.append(dot);
+  });
+  $("#chart-scatter").replaceChildren(s);
+}
+
+function chartBins(bins) {
+  const W = 420, H = 330, m = { l: 40, r: 12, t: 26, b: 40 };
+  const s = chartFrame(W, H);
+  const band = (W - m.l - m.r) / bins.length;
+  const y = (v) => m.t + (1 - (v - 1) / 4) * (H - m.t - m.b);
+  [1, 2, 3, 4, 5].forEach((t) => s.append(svg("line", { class: "gridline", x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }),
+    svg("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end", text: t })));
+  bins.forEach((b, i) => {
+    const cx = m.l + band * i + band / 2;
+    s.append(svg("rect", { x: cx - 16, y: y(b.mean_pred), width: 32, height: y(1) - y(b.mean_pred), rx: 4, fill: cssVar("--series-1") }),
+      svg("line", { x1: cx - 24, x2: cx + 24, y1: y(b.mean_gold), y2: y(b.mean_gold), stroke: cssVar("--ink"), "stroke-width": 2 }),
+      svg("text", { x: cx, y: y(Math.max(b.mean_pred, b.mean_gold)) - 8, "text-anchor": "middle", class: "strong", text: b.mean_pred.toFixed(2) }),
+      svg("text", { x: cx, y: H - m.b + 16, "text-anchor": "middle", text: `≈${b.gold}` }),
+      svg("text", { x: cx, y: H - m.b + 30, "text-anchor": "middle", class: "small", text: `${b.n} rows` }));
+    const hit = svg("rect", { class: "hit", x: cx - band / 2, y: m.t, width: band, height: H - m.t - m.b });
+    hoverable(hit, [`Rows that people rated about ${b.gold}`, `${b.n} rows · human mean ${b.mean_gold.toFixed(2)}`,
+      `Model mean ${b.mean_pred.toFixed(2)}`, `Acc@SD in this group: ${fmt(b.acc_sd)}`]);
+    s.append(hit);
+  });
+  s.append(legendSvg([["model mean", cssVar("--series-1"), "rect"], ["human mean", cssVar("--ink"), "line"]], m.l, 14));
+  $("#chart-bins").replaceChildren(s);
 }
 
 async function openSetup(setupId) {
@@ -323,9 +574,12 @@ function renderSetup(data, live = null) {
       el("span", {}, el("i", { class: "k-pred" }), "saved prediction"),
       live ? el("span", {}, el("i", { class: "k-live" }), "live score") : null),
     el("div", { class: "stories" }, data.stories.map((story) => el("div", { class: "story" },
-      el("p", { class: "story-ending" },
-        el("span", { class: "kind", text: story.ending ? "Ending" : "Open-ended" }),
-        story.ending || "No ending: the story stops after the ambiguous sentence."),
+      el("div", { class: "story-top" },
+        el("p", { class: "story-ending" },
+          el("span", { class: "kind", text: story.ending ? "Ending" : "Open-ended" }),
+          story.ending || "No ending: the story stops after the ambiguous sentence."),
+        el("button", { class: "btn ghost small", title: "Load this story into the Try tab to edit it and see which sentences matter",
+          onclick: () => openInTry(data, story) }, "Open in Try")),
       story.rows.map((r) => el("div", { class: "row" },
         el("div", { class: "row-head" },
           el("div", { class: "row-sense" }, r.meaning, r.example ? el("small", { text: `e.g. “${r.example}”` }) : null),
@@ -342,6 +596,17 @@ function renderSetup(data, live = null) {
           live && live[r.id] !== undefined ? `Live score: ${live[r.id].toFixed(2)}` : "",
         ].filter(Boolean))))))),
   );
+}
+
+function openInTry(data, story) {
+  setForm({ homonym: data.homonym, precontext: data.precontext, sentence: data.sentence, ending: story.ending,
+    senses: story.rows.map((r) => ({ meaning: r.meaning, example: r.example })) });
+  exampleGold = story.rows.map((r) => ({ average: r.average, stdev: r.stdev }));
+  presetNote = `Loaded from ${split} setup #${data.setup_id}. Human ratings are shown on the scales.`;
+  const other = data.stories.filter((s) => s !== story && s.ending).map((s) => s.ending);
+  $("#alt-1").value = other[0] || ""; $("#alt-2").value = other[1] || "";
+  location.hash = "try";
+  if (modelReady) $("#try-form").requestSubmit();
 }
 
 async function scoreLive(data) {
@@ -366,7 +631,10 @@ async function loadResults() {
   try {
     const r = await api("/api/results");
     renderKpis(r);
+    renderFindings(r);
     chartArms(r);
+    chartCalibration(r);
+    chartTypes(r);
     chartContrasts(r);
     chartCurves(r);
     chartLeaderboard(r);
@@ -387,8 +655,85 @@ function renderKpis(r) {
     ["Leaderboard position", rank ? `${rank}th` : "–", "of 27 teams with a system paper"],
     ["SemCor stage effect", semcor ? signed(semcor.official_average_delta) : "–", semcor ? `95% CI [${signed(semcor.official_average_ci_low)}, ${signed(semcor.official_average_ci_high)}] on dev` : ""],
   ];
-  $("#kpis").replaceChildren(...tiles.map(([label, value, note]) => el("div", { class: "card kpi" },
-    el("div", { class: "k-label", text: label }), el("div", { class: "k-value", text: value }), el("div", { class: "k-note", text: note }))));
+  const why = [
+    "Mean of Spearman and Acc@SD on the 930 official test rows, from one locked run.",
+    "Same recipe trained on train only, three seeds. This is what every choice was based on.",
+    "Ranked by the official average among teams with a system paper (Gehring et al., 2026).",
+    "Paired setup bootstrap on dev: QuadPool + SemCor minus QuadPool without the SemCor stage.",
+  ];
+  $("#kpis").replaceChildren(...tiles.map(([label, value, note], i) => hoverable(el("div", { class: "card kpi" },
+    el("div", { class: "k-label" }, label, el("span", { class: "info", "aria-hidden": "true", text: "?" })), el("div", { class: "k-value", text: value }), el("div", { class: "k-note", text: note })),
+    [label, why[i]])));
+}
+
+function renderFindings(r) {
+  const c = Object.fromEntries(r.contrasts.map((x) => [x.contrast, x]));
+  const semcor = c["quad_semcor - quad_none"], quad = c["quad_semcor - cls_semcor"];
+  const types = r.tables?.by_story_type?.test;
+  const items = [
+    semcor && ["The SemCor warm-up is the change that clearly helps.",
+      ` It adds ${signed(semcor.official_average_delta)} to the dev score with QuadPool (95% CI ${signed(semcor.official_average_ci_low)} to ${signed(semcor.official_average_ci_high)}), and about the same with the CLS head.`],
+    quad && ["QuadPool helps a little, but we cannot prove it.",
+      ` The gain is ${signed(quad.official_average_delta)}, and its interval crosses zero.`],
+    r.test && ["The locked model scored " + fmt((r.test.spearman + r.test.acc_sd) / 2) + " on the official test set.",
+      ` That is lower than dev (0.810), as expected for new words, and ranks 10th of 27 teams. It is the best encoder-only system; every team above it used a large language model.`],
+    types && ["Open-ended stories are the hardest.", ` Test Spearman is ${fmt(types.ended.spearman)} with an ending and ${fmt(types["open-ended"].spearman)} without one.`],
+    ["The model avoids extreme scores.", " Rows that people rated 1 usually get about 2. See the overview in Explore the data."],
+  ].filter(Boolean);
+  $("#findings").replaceChildren(...items.map(([head, rest]) => el("li", {}, el("b", { text: head }), rest)));
+}
+
+function chartCalibration(r) {
+  const raw = r.tables?.dev_arms_raw_seed_mean_predictions, cal = r.tables?.dev_arms_seed_mean_predictions;
+  if (!raw || !cal) { $("#chart-calibration").replaceChildren(el("p", { class: "chart-sub", text: "Run scripts/make_report_figures.py to build tables.json." })); return; }
+  const arms = Object.keys(ARM_LABEL);
+  const W = 420, H = 300, m = { l: 178, r: 16, t: 30, b: 40 };
+  const s = chartFrame(W, H);
+  const x0 = 0.74, x1 = 0.83;
+  const x = (v) => m.l + ((v - x0) / (x1 - x0)) * (W - m.l - m.r);
+  const rowH = (H - m.t - m.b) / arms.length;
+  [0.75, 0.77, 0.79, 0.81, 0.83].forEach((t) => s.append(svg("line", { class: "gridline", x1: x(t), x2: x(t), y1: m.t, y2: H - m.b }),
+    svg("text", { x: x(t), y: H - m.b + 16, "text-anchor": "middle", text: t.toFixed(2) })));
+  arms.forEach((arm, i) => {
+    const cy = m.t + rowH * i + rowH / 2, a = raw[arm].official_average, b = cal[arm].official_average;
+    s.append(svg("text", { x: m.l - 10, y: cy + 4, "text-anchor": "end", class: "strong", text: ARM_LABEL[arm] }),
+      svg("line", { x1: x(a), x2: x(b), y1: cy, y2: cy, stroke: cssVar("--muted"), "stroke-width": 2 }),
+      svg("circle", { cx: x(a), cy, r: 5.5, fill: cssVar("--series-1") }),
+      svg("circle", { cx: x(b), cy, r: 5.5, fill: cssVar("--surface"), stroke: cssVar("--series-2"), "stroke-width": 2.5 }));
+    const hit = svg("rect", { class: "hit", x: 0, y: cy - rowH / 2, width: W, height: rowH });
+    hoverable(hit, [ARM_LABEL[arm], `Raw ${fmt(a)} → calibrated ${fmt(b)} (${signed(b - a)})`,
+      `Spearman ${fmt(raw[arm].spearman)} → ${fmt(cal[arm].spearman)}`, `Acc@SD ${fmt(raw[arm].acc_sd)} → ${fmt(cal[arm].acc_sd)}`]);
+    s.append(hit);
+  });
+  s.append(legendSvg([["raw", cssVar("--series-1"), "rect"], ["calibrated", cssVar("--series-2"), "dot"]], m.l, 14));
+  $("#chart-calibration").replaceChildren(s);
+}
+
+function chartTypes(r) {
+  const t = r.tables?.by_story_type;
+  if (!t) return;
+  const W = 420, H = 300, m = { l: 44, r: 12, t: 30, b: 40 };
+  const s = chartFrame(W, H);
+  const y0 = 0.5, y1 = 0.85;
+  const y = (v) => m.t + (1 - (v - y0) / (y1 - y0)) * (H - m.t - m.b);
+  for (let v = 0.5; v <= 0.8501; v += 0.05) s.append(svg("line", { class: "gridline", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }),
+    svg("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end", text: v.toFixed(2) }));
+  const inner = (W - m.l - m.r) / 2;
+  const colors = { ended: cssVar("--series-1"), "open-ended": cssVar("--series-3") };
+  ["dev", "test"].forEach((sp, gi) => {
+    const cx = m.l + inner * gi + inner / 2;
+    s.append(svg("text", { x: cx, y: H - m.b + 22, "text-anchor": "middle", class: "strong", text: sp === "dev" ? "Dev (3 selection seeds)" : "Test (locked model)" }));
+    ["ended", "open-ended"].forEach((kind, k) => {
+      const v = t[sp][kind], bw = 34, x = cx + (k === 0 ? -bw - 6 : 6);
+      s.append(svg("rect", { x, y: y(v.spearman), width: bw, height: y(y0) - y(v.spearman), rx: 4, fill: colors[kind] }),
+        svg("text", { x: x + bw / 2, y: y(v.spearman) - 7, "text-anchor": "middle", class: "strong", text: fmt(v.spearman) }));
+      const hit = svg("rect", { class: "hit", x, y: m.t, width: bw, height: y(y0) - m.t });
+      hoverable(hit, [`${sp} · ${kind}`, `${v.n} rows`, `Spearman ${fmt(v.spearman)} · Acc@SD ${fmt(v.acc_sd)}`, `Mean absolute error ${fmt(v.mae)}`]);
+      s.append(hit);
+    });
+  });
+  s.append(legendSvg([["with an ending", colors.ended, "rect"], ["open-ended", colors["open-ended"], "rect"]], m.l, 14));
+  $("#chart-types").replaceChildren(s);
 }
 
 function chartFrame(width, height) {
@@ -579,7 +924,25 @@ function renderRunsTable(r) {
     }))))));
 }
 
+// ================================================================= GUIDE
+function playground() {
+  const gold = +$("#pg-gold").value, sd = +$("#pg-sd").value, pred = +$("#pg-pred").value;
+  const band = Math.max(sd, 1);
+  $("#pg-gold-v").textContent = gold.toFixed(1);
+  $("#pg-sd-v").textContent = sd.toFixed(2);
+  $("#pg-pred-v").textContent = pred.toFixed(2);
+  $("#pg-scale").replaceChildren(scale({ gold, band, pred }),
+    el("div", { class: "legend" }, el("span", {}, el("i", { class: "k-band" }), "tolerance band"), el("span", {}, el("i", { class: "k-gold" }), "human average"), el("span", {}, el("i", { class: "k-pred" }), "prediction")));
+  const off = Math.abs(pred - gold), ok = off < band;
+  $("#pg-verdict").replaceChildren(el("span", { class: `chip ${ok ? "hit" : "miss"}`, text: ok ? "counts as correct" : "counts as wrong" }),
+    ` The prediction is ${off.toFixed(2)} away from the average; the band is ±${band.toFixed(2)}`,
+    sd < 1 ? " (SD is below 1, so the band is widened to ±1)." : " (one SD).");
+}
+["#pg-gold", "#pg-sd", "#pg-pred"].forEach((id) => $(id).addEventListener("input", playground));
+playground();
+
 // ---------------------------------------------------------------- boot
 setForm({});
+route();
 pollStatus();
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (resultsLoaded) { resultsLoaded = false; loadResults(); } });

@@ -15,8 +15,11 @@
         <p class="sub">Group 20 · SemEval-2026 Task 5 · DeBERTa-v3-large + LoRA + QuadPool + SemCor</p>
       </div>
     </div>
-    <div id="status" class="status" role="status" aria-live="polite">
-      <span class="dot"></span><span class="status-text">Connecting…</span>
+    <div class="top-right">
+      <a class="btn ghost small" href="https://github.com/CemSarp/SemEval-Task-5-WSD" target="_blank" rel="noopener">GitHub</a>
+      <div id="status" class="status" role="status" aria-live="polite">
+        <span class="dot"></span><span class="status-text">Connecting…</span>
+      </div>
     </div>
   </header>
 
@@ -24,32 +27,37 @@
     <button role="tab" class="tab" aria-selected="true" data-tab="try">Try a story</button>
     <button role="tab" class="tab" aria-selected="false" data-tab="explore">Explore the data</button>
     <button role="tab" class="tab" aria-selected="false" data-tab="results">Experiment results</button>
+    <button role="tab" class="tab" aria-selected="false" data-tab="guide">How it works</button>
   </nav>
 
   <main>
     <!-- ============================== TRY ============================== -->
     <section id="tab-try" class="panel" role="tabpanel">
+      <p class="lede">Write a short story that contains an ambiguous word, list the meanings you want to test, and the
+        model rates how well each meaning fits, from <b>1</b> (does not fit) to <b>5</b> (clearly meant).
+        New here? Read <a href="#guide">How it works</a> first.</p>
       <div class="try-grid">
         <form id="try-form" class="card form" autocomplete="off">
           <div class="form-head">
             <h2>Your story</h2>
             <div class="form-actions-top">
-              <button type="button" class="btn ghost" id="btn-example">Random test story</button>
-              <button type="button" class="btn ghost" id="btn-clear">Clear</button>
+              <button type="button" class="btn ghost small" id="btn-example" title="Load a random story from the official test set, with its human ratings">Random test story</button>
+              <button type="button" class="btn ghost small" id="btn-clear">Clear</button>
             </div>
           </div>
+          <div class="presets" id="presets"><span class="presets-label">Examples:</span></div>
 
           <label class="field">
             <span class="label">Ambiguous word <em>(homonym)</em></span>
-            <input id="f-homonym" name="homonym" required maxlength="60" placeholder="e.g. potential">
+            <input id="f-homonym" name="homonym" required maxlength="60" placeholder="e.g. bank">
           </label>
           <label class="field">
             <span class="label">Context <em>(the sentences before)</em></span>
-            <textarea id="f-precontext" name="precontext" rows="3" maxlength="2000" placeholder="The old machine hummed in the corner of the workshop. …"></textarea>
+            <textarea id="f-precontext" name="precontext" rows="3" maxlength="2000" placeholder="Maya packed a picnic and her fishing rod. …"></textarea>
           </label>
           <label class="field">
             <span class="label">Sentence with the word</span>
-            <input id="f-sentence" name="sentence" required maxlength="600" placeholder="The potential couldn't be measured.">
+            <input id="f-sentence" name="sentence" required maxlength="600" placeholder="She finally sat down on the bank.">
             <span class="hint" id="marker-hint"></span>
           </label>
           <label class="field">
@@ -58,24 +66,43 @@
           </label>
 
           <div class="senses" id="senses"></div>
-          <button type="button" class="btn ghost small" id="btn-add-sense">+ Add another sense</button>
+          <button type="button" class="btn ghost small" id="btn-add-sense">+ Add another meaning</button>
+
+          <label class="check">
+            <input type="checkbox" id="f-explain" checked>
+            <span>Also show which sentences changed the ratings <em>(a few extra model calls)</em></span>
+          </label>
 
           <div class="form-actions">
-            <button type="submit" class="btn primary" id="btn-rate">Rate the senses</button>
+            <button type="submit" class="btn primary" id="btn-rate">Rate the meanings</button>
             <span class="hint" id="rate-hint"></span>
           </div>
         </form>
 
-        <div class="card output" id="try-output" aria-live="polite">
-          <div class="empty">
-            <h2>How plausible is each meaning?</h2>
-            <p>Write a short story, or load a random one from the test set, then press <strong>Rate the senses</strong>.
-              The model gives each meaning a score from <strong>1</strong> (impossible) to <strong>5</strong> (clearly meant).</p>
-            <ol class="howto">
-              <li>The story is marked with <code>[PRE]</code>, <code>[HOM]</code> and <code>[END]</code> tokens.</li>
-              <li>DeBERTa-v3-large reads the story together with one meaning at a time.</li>
-              <li>The QuadPool head turns four token vectors into one rating.</li>
-            </ol>
+        <div class="output-col">
+          <div class="card output" id="try-output" aria-live="polite">
+            <div class="empty">
+              <h2>How plausible is each meaning?</h2>
+              <p>Pick one of the examples above, load a random test story, or write your own. Then press
+                <strong>Rate the meanings</strong>.</p>
+              <ol class="howto">
+                <li>The story is marked with <code>[PRE]</code>, <code>[HOM]</code> and <code>[END]</code> tokens, so the model knows where the context, the word and the ending are.</li>
+                <li>DeBERTa-v3-large reads the story together with one meaning at a time.</li>
+                <li>The QuadPool head combines four token vectors into one rating between 1 and 5.</li>
+              </ol>
+              <p class="tip">Try the <b>pitch</b> example: it has no ending, so both meanings stay open. Then use
+                <b>What if the ending changed?</b> to see one meaning win.</p>
+            </div>
+          </div>
+          <div class="card" id="explain-card" hidden></div>
+          <div class="card" id="compare-card" hidden>
+            <h2>What if the ending changed?</h2>
+            <p class="chart-sub">The ending is often what settles the meaning. Write up to two other endings; the model
+              rates every meaning again for each version, plus a version with no ending.</p>
+            <label class="field"><span class="label">Other ending 1</span><textarea id="alt-1" rows="2" maxlength="1000"></textarea></label>
+            <label class="field"><span class="label">Other ending 2 <em>(optional)</em></span><textarea id="alt-2" rows="2" maxlength="1000"></textarea></label>
+            <button type="button" class="btn small" id="btn-compare">Compare endings</button>
+            <div id="compare-out"></div>
           </div>
         </div>
       </div>
@@ -83,6 +110,8 @@
 
     <!-- ============================== EXPLORE ============================== -->
     <section id="tab-explore" class="panel" role="tabpanel" hidden>
+      <p class="lede">Every story in the official dev and test sets, with the five human ratings, the tolerance band used
+        by Acc@SD, and our saved predictions. Click a point in the overview or a word in the list to open its setup.</p>
       <div class="explore-grid">
         <aside class="card list-card">
           <div class="seg" role="group" aria-label="Split">
@@ -90,37 +119,86 @@
             <button class="seg-btn" aria-pressed="false" data-split="dev">Dev</button>
           </div>
           <input id="search" class="search" type="search" placeholder="Search a word or meaning…" aria-label="Search setups">
+          <div class="list-tools">
+            <select id="sort" aria-label="Sort setups">
+              <option value="id">Dataset order</option>
+              <option value="worst">Largest error first</option>
+              <option value="best">Smallest error first</option>
+              <option value="word">A → Z</option>
+            </select>
+            <label class="check small"><input type="checkbox" id="only-miss"><span>only with misses</span></label>
+          </div>
           <p class="list-meta" id="list-meta"></p>
-          <ul id="setup-list" class="setup-list"></ul>
+          <ul id="setup-list" class="setup-list" aria-label="Setups (use ↑ ↓ to move)"></ul>
         </aside>
-        <div id="setup-view" class="card setup-view">
-          <div class="empty"><h2>Pick a setup</h2><p>Each setup is one context and one ambiguous word, told three ways (two endings and one open-ended version) and rated for two meanings.</p></div>
+        <div class="explore-main">
+          <details class="card overview" id="overview" open>
+            <summary><h2>Split overview</h2><span class="nums" id="overview-sub"></span></summary>
+            <div class="mini-kpis" id="overview-kpis"></div>
+            <div class="overview-charts">
+              <div>
+                <h3>Prediction vs. human average</h3>
+                <p class="chart-sub">One dot per row. Dots on the diagonal are perfect. Red dots fall outside the tolerance band. Click one to open it.</p>
+                <div id="chart-scatter" class="chart"></div>
+              </div>
+              <div>
+                <h3>Average prediction for each gold rating</h3>
+                <p class="chart-sub">The model pulls toward the middle: rows that people rated 1 get about 2.2 on average.</p>
+                <div id="chart-bins" class="chart"></div>
+              </div>
+            </div>
+          </details>
+          <div id="setup-view" class="card setup-view">
+            <div class="empty"><h2>Pick a setup</h2><p>Each setup is one context and one ambiguous word, told three ways (two endings and one open-ended version) and rated for two meanings.</p></div>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- ============================== RESULTS ============================== -->
     <section id="tab-results" class="panel" role="tabpanel" hidden>
+      <p class="lede">What we tried and what worked. Every choice was made on dev; the test set was scored once at the
+        end. Hover over any chart for the exact numbers.</p>
+      <div class="card findings">
+        <h2>Key findings in plain words</h2>
+        <ul id="findings"></ul>
+      </div>
       <div class="kpis" id="kpis"></div>
       <div class="charts">
         <div class="card chart-card">
           <h2>What helps? The 2×2 experiment</h2>
-          <p class="chart-sub">Dev official average per arm. Bars are the mean of three seeds, dots are single seeds.</p>
+          <p class="chart-sub">Dev official average per arm. Bars are the mean of three seeds, dots are single seeds.
+            We changed two things: the pooling head (CLS vs. QuadPool) and whether a SemCor stage came first.</p>
           <div id="chart-arms" class="chart"></div>
         </div>
         <div class="card chart-card">
           <h2>Paired contrasts</h2>
-          <p class="chart-sub">Change in dev official average with a 95% setup-bootstrap interval. Crossing zero = not proven.</p>
+          <p class="chart-sub">Change in dev official average with a 95% setup-bootstrap interval. If the line crosses
+            zero, the gain could be luck.</p>
           <div id="chart-contrasts" class="chart"></div>
         </div>
         <div class="card chart-card wide">
           <h2>Learning curves</h2>
-          <p class="chart-sub">Dev official average after each AmbiStory epoch, mean of three seeds. Colour = SemCor stage, dashes = CLS head.</p>
+          <p class="chart-sub">Dev official average after each AmbiStory epoch, mean of three seeds. Colour = SemCor
+            stage, dashes = CLS head. The SemCor runs start higher and stay higher.</p>
           <div id="chart-curves" class="chart"></div>
+        </div>
+        <div class="card chart-card">
+          <h2>Did calibration help?</h2>
+          <p class="chart-sub">Setup-mean calibration shifts each setup's six scores to a shared mean. On dev it hurt
+            three of the four arms (3-seed averaged predictions).</p>
+          <div id="chart-calibration" class="chart"></div>
+        </div>
+        <div class="card chart-card">
+          <h2>Stories with and without an ending</h2>
+          <p class="chart-sub">Spearman of the final predictions. Open-ended stories are harder: the model has less
+            evidence, and people disagree more.</p>
+          <div id="chart-types" class="chart"></div>
         </div>
         <div class="card chart-card wide">
           <h2>Where this lands on the official leaderboard</h2>
-          <p class="chart-sub">Official test score (mean of Spearman and Acc@SD), top 14 of 27 teams. Ours is a post-competition run of the locked model.</p>
+          <p class="chart-sub">Official test score (mean of Spearman and Acc@SD), top 14 of 27 teams. Ours is a
+            post-competition run of the locked model and the best encoder-only system.</p>
           <div id="chart-leaderboard" class="chart"></div>
         </div>
       </div>
@@ -129,10 +207,135 @@
         <div class="table-wrap"><table id="runs-table"></table></div>
       </details>
     </section>
+
+    <!-- ============================== GUIDE ============================== -->
+    <section id="tab-guide" class="panel guide" role="tabpanel" hidden>
+      <p class="lede">The whole project on one page: the task, what the model reads, how it was trained, how it is scored
+        and how we kept the test set clean.</p>
+
+      <div class="steps">
+        <a class="step" href="#g-task"><b>1</b>The task</a>
+        <a class="step" href="#g-input"><b>2</b>The input</a>
+        <a class="step" href="#g-model"><b>3</b>The model</a>
+        <a class="step" href="#g-train"><b>4</b>Training</a>
+        <a class="step" href="#g-score"><b>5</b>Scoring</a>
+        <a class="step" href="#g-clean"><b>6</b>Clean test</a>
+      </div>
+
+      <article class="card" id="g-task">
+        <h2><span class="num">1</span>The task: how plausible is a meaning?</h2>
+        <p>Many words have more than one meaning. <i>Bank</i> can be a river bank or a money bank. SemEval-2026 Task 5
+          (the <b>AmbiStory</b> dataset) asks a model to rate, from 1 to 5, how plausible one meaning is in a short story.
+          Five people rated every story, and the model should match their average.</p>
+        <p>The data comes in <b>setups</b>. One setup is a context and an ambiguous word, told three ways: with ending A,
+          with ending B, and with no ending. Each version is rated for two meanings, so a setup has six ratings.</p>
+        <div class="setup-grid" aria-label="One setup = 3 stories × 2 meanings">
+          <div></div><div class="sg-h">Meaning 1</div><div class="sg-h">Meaning 2</div>
+          <div class="sg-r">Context + sentence + <b>ending A</b></div><div class="sg-c hi">4.6</div><div class="sg-c lo">1.4</div>
+          <div class="sg-r">Context + sentence + <b>ending B</b></div><div class="sg-c lo">1.8</div><div class="sg-c hi">4.2</div>
+          <div class="sg-r">Context + sentence, <b>no ending</b></div><div class="sg-c mid">3.2</div><div class="sg-c mid">3.0</div>
+        </div>
+        <p class="caption">Illustrative ratings. The ending usually decides the meaning; without one, both stay possible.
+          Splits: 2,280 train / 588 dev / 930 test rows. Words in the test set never appear in training.</p>
+      </article>
+
+      <article class="card" id="g-input">
+        <h2><span class="num">2</span>The input: a story with markers</h2>
+        <p>We add three special tokens so the model knows where things are: <span class="tok tok-PRE">[PRE]</span> starts
+          the context, <span class="tok tok-HOM">[HOM]</span> wraps the ambiguous word, and <span class="tok tok-END">[END]</span>
+          starts the ending. The meaning goes in a second segment, as <code>word: definition. Example: …</code>.</p>
+        <pre class="model-pre"><span class="tok tok-PRE">[PRE]</span> Maya packed a picnic and her fishing rod. She walked along the quiet trail until she heard water. She finally sat down on the <span class="tok tok-HOM">[HOM]</span> bank <span class="tok tok-HOM">[HOM]</span>. <span class="tok tok-END">[END]</span> Dragonflies hovered over the reeds while she cast her line.
+[SEP] bank: sloping land beside a body of water. Example: They pulled the canoe up on the bank.</pre>
+        <p>The same story is read once per meaning, so a setup needs six forward passes.</p>
+      </article>
+
+      <article class="card" id="g-model">
+        <h2><span class="num">3</span>The model: DeBERTa + LoRA + QuadPool</h2>
+        <div class="flow">
+          <div class="box">Story + meaning<small>≤ 144 tokens</small></div>
+          <div class="arrow">→</div>
+          <div class="box accent">DeBERTa-v3-large<small>434M parameters, frozen + LoRA r=16 adapters</small></div>
+          <div class="arrow">→</div>
+          <div class="box">Four vectors<small>[CLS], [PRE], mean of [HOM], [END]</small></div>
+          <div class="arrow">→</div>
+          <div class="box">MLP head<small>LayerNorm → 256 GELU → 1</small></div>
+          <div class="arrow">→</div>
+          <div class="box accent2">Rating 1–5</div>
+        </div>
+        <p>The big encoder stays frozen. We only train small <b>LoRA</b> adapters inside it, the three marker embeddings and
+          the head: 8.1 million trainable parameters out of 434 million. <b>QuadPool</b> means the head looks at four
+          positions instead of only [CLS], so it can compare the context, the word and the ending directly. To test
+          whether this matters, we also trained a <b>CLS control</b> with the same number of parameters that copies
+          [CLS] four times.</p>
+      </article>
+
+      <article class="card" id="g-train">
+        <h2><span class="num">4</span>Training in two stages</h2>
+        <div class="two">
+          <div class="stage">
+            <h3>Stage 1 · SemCor warm-up</h3>
+            <p>12,000 sentences from SemCor, a corpus where every word is tagged with its WordNet meaning. For each one,
+              the model sees the correct gloss and three wrong glosses of the same word and must pick the right one.
+              Accuracy rose from 0.30 to 0.77 on held-out documents.</p>
+            <p class="caption">Loss: listwise cross-entropy + BCE on (score − 3).</p>
+          </div>
+          <div class="stage">
+            <h3>Stage 2 · AmbiStory</h3>
+            <p>Then the model learns the 1–5 ratings. Three losses work together: get each rating close (Smooth L1),
+              keep the order of the two meanings right (pair hinge), and get the differences between the three
+              versions of a story right (story-centred loss).</p>
+            <p class="caption">Smooth L1 + 0.5 × pair hinge + 2.5 × story loss; EMA weights (0.998).</p>
+          </div>
+        </div>
+        <p>The final model was refit on train + dev for the 11 epochs chosen on dev, then scored on test once.</p>
+      </article>
+
+      <article class="card" id="g-score">
+        <h2><span class="num">5</span>Scoring: Spearman and Acc@SD</h2>
+        <p><b>Spearman</b> asks: does the model put the rows in the same order as people? 1.0 is the same order, 0 is
+          random. <b>Acc@SD</b> asks: is each prediction close enough? A prediction counts as correct when it is within
+          one standard deviation of the human average (at least ±1 point). The <b>official score</b> is the mean of the
+          two.</p>
+        <div class="playground">
+          <h3>Try Acc@SD yourself</h3>
+          <div class="pg-controls">
+            <label>Human average <output id="pg-gold-v"></output><input type="range" id="pg-gold" min="1" max="5" step="0.1" value="3.4"></label>
+            <label>Human SD <output id="pg-sd-v"></output><input type="range" id="pg-sd" min="0" max="2" step="0.05" value="1.3"></label>
+            <label>Model prediction <output id="pg-pred-v"></output><input type="range" id="pg-pred" min="1" max="5" step="0.05" value="2.4"></label>
+          </div>
+          <div id="pg-scale"></div>
+          <p id="pg-verdict" class="verdict"></p>
+        </div>
+      </article>
+
+      <article class="card" id="g-clean">
+        <h2><span class="num">6</span>Keeping the test set clean</h2>
+        <ol class="clean">
+          <li><b>Choose on dev only.</b> Arm, epochs, calibration and every other setting were picked on dev, with three seeds per arm.</li>
+          <li><b>Lock the choice.</b> The main notebook writes <code>selection.json</code> with a fingerprint of the full configuration.</li>
+          <li><b>Refuse changes.</b> The test notebook stops if the configuration changed after the lock.</li>
+          <li><b>Score once.</b> After the test run, a marker file blocks a second run. We report what came out: 0.761.</li>
+        </ol>
+      </article>
+
+      <article class="card" id="g-glossary">
+        <h2>Glossary</h2>
+        <dl class="glossary">
+          <dt>Homonym</dt><dd>A word with several unrelated meanings (bank, pitch, tips).</dd>
+          <dt>Setup</dt><dd>One context + one word, told in three versions and rated for two meanings (six rows).</dd>
+          <dt>LoRA</dt><dd>Low-rank adapters: small trainable matrices added to a frozen model, so fine-tuning is cheap.</dd>
+          <dt>SemCor</dt><dd>A corpus of English text where words are labelled with WordNet senses.</dd>
+          <dt>EMA</dt><dd>Exponential moving average of the weights during training; smoother and usually better than the last step.</dd>
+          <dt>Setup-mean calibration</dt><dd>Shifts each setup's six predictions so their mean equals the global mean. It hurt our final model (raw test Spearman 0.731 vs. 0.712).</dd>
+          <dt>Paired bootstrap</dt><dd>Resampling setups many times to see how much a difference between two arms could change by chance.</dd>
+        </dl>
+      </article>
+    </section>
   </main>
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
-  <footer class="foot">Scores come from the locked model in <code>artifacts/stage2_final_refit.pt</code>. Report: <code>report/Group20_final_report.docx</code>.</footer>
+  <footer class="foot">Scores come from the locked model in <code>artifacts/stage2_final_refit.pt</code>. Live scores are
+    raw model outputs; saved test scores are the one-shot run. Report: <code>report/Group20_final_report.docx</code>.</footer>
   <script src="/static/app.js"></script>
 </body>
 </html>
