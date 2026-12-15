@@ -178,6 +178,7 @@ final model (433 MB, [on Hugging Face](https://huggingface.co/CemSarp/sense-plau
 saved in the browser and run on your device with ONNX Runtime Web. It uses the GPU through **WebGPU** where available
 (Chrome, Edge, recent Safari; a rating takes well under a second) and falls back to the CPU otherwise. Nothing you type
 leaves the page. The 4-bit copy agrees closely with the full model (correlation 0.99 with the locked test predictions).
+How it is built, how accurate and fast it is, and how to update it: **[docs/browser-demo.md](docs/browser-demo.md)**.
 
 ```mermaid
 flowchart LR
@@ -265,7 +266,7 @@ python scripts/make_report_figures.py
 ├── app/                  web app: FastAPI backend, static UI, in-browser backend (app/static/local.js)
 ├── scripts/              report figures, weight check, ONNX export, static-site build
 ├── report/               final report (.docx) and the figures it uses
-├── docs/                 reproduction guide, model card, screenshots
+├── docs/                 reproduction guide, model card, browser demo, screenshots
 ├── requirements.txt      notebook / scripts environment (app: app/requirements.txt)
 └── data/                 downloaded on first run (git-ignored)
 ```
