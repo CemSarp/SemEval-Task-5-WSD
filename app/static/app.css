@@ -322,3 +322,13 @@ select { font: inherit; font-size: .85rem; color: var(--ink); background: var(--
   .pg-controls { grid-template-columns: minmax(0, 1fr); }
   .occ-row { grid-template-columns: minmax(0, 1fr) 90px 48px; }
 }
+
+/* ---------- in-browser model panel ---------- */
+.model-panel { display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.model-panel.ready { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); padding: 12px 20px; }
+.model-panel p { margin: 4px 0 0; max-width: 80ch; }
+.model-panel.ready p { margin: 0; }
+.mp-text { flex: 1 1 420px; }
+.mp-progress { flex: 0 1 320px; display: grid; gap: 6px; }
+.progress { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--accent); transition: width .2s; }

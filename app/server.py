@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.guard import MAX_BODY, Guard
+from app.results import results_payload
 from app.model import build_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,15 +28,6 @@ SAVED_PREDICTIONS = {
     "dev": (ROOT / "artifacts_ablation" / "dev_predictions.jsonl", "QuadPool + SemCor, mean of 3 seeds trained on train only"),
     "test": (ROOT / "artifacts" / "final_test_predictions.jsonl", "locked train+dev refit, scored once"),
 }
-LEADERBOARD = [  # Gehring et al. (2026), Table 2 — official test set: (team, Spearman, Acc@SD, published average, type)
-    ("SRCB", 0.856, 0.933, 0.895, "LLM"), ("UAlberta", 0.840, 0.925, 0.882, "LLM + encoder"),
-    ("Team p1", 0.838, 0.924, 0.881, "LLM"), ("COGNAC", 0.835, 0.884, 0.859, "LLM"),
-    ("Sabanci_group4", 0.805, 0.900, 0.853, "LLM"), ("CiNet_Handai_Kyodai", 0.792, 0.901, 0.847, "LLM + encoder"),
-    ("ChulaNLP", 0.719, 0.829, 0.774, "LLM"), ("JCT 2026", 0.712, 0.820, 0.766, "LLM + encoder"),
-    ("NCL-UoR", 0.731, 0.794, 0.762, "LLM"), ("SwanNLP", 0.723, 0.797, 0.760, "LLM"),
-    ("CUCLASIC", 0.727, 0.768, 0.747, "LLM"), ("ConText", 0.698, 0.776, 0.736, "encoder"),
-    ("Guys_LLM", 0.679, 0.788, 0.734, "encoder"), ("SU NLP 29", 0.682, 0.784, 0.733, "encoder"),
-]
 
 
 # ---------------------------------------------------------------- data
@@ -84,10 +76,6 @@ def split_metrics(df):
             "mae": float((df["saved"] - df["average"]).abs().mean())}
 
 
-def read_csv(path):
-    return pd.read_csv(path).replace({np.nan: None}).to_dict(orient="records") if path.exists() else []
-
-
 # ---------------------------------------------------------------- model lifecycle
 class ModelHolder:
     def __init__(self, weights, device, enabled):
@@ -96,7 +84,7 @@ class ModelHolder:
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(8)  # requests allowed to wait for the model; more get a 503
 
-    def start(self, wait=False):
+    def start(self):
         if not self.enabled:
             self.stage = "disabled (--no-model)"
             return
@@ -104,10 +92,7 @@ class ModelHolder:
             self.error = f"Weights not found at {self.weights}. See README → Model weights."
             self.stage = "missing weights"
             return
-        if wait:
-            self._load()
-        else:
-            threading.Thread(target=self._load, daemon=True).start()
+        threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self):
         try:
@@ -157,7 +142,7 @@ class ScoreSetupIn(BaseModel):
 
 
 # ---------------------------------------------------------------- app
-def create_app(weights, device="auto", load_model=True, behind_proxy=False, wait_for_model=False):
+def create_app(weights, device="auto", load_model=True, behind_proxy=False):
     holder = ModelHolder(weights, device, load_model)
     guard = Guard(behind_proxy)
     frames = {split: load_split(split) for split in SPLITS}
@@ -180,7 +165,7 @@ def create_app(weights, device="auto", load_model=True, behind_proxy=False, wait
 
     @app.on_event("startup")
     def _start_model():
-        holder.start(wait=wait_for_model)
+        holder.start()
 
     def frame(split):
         if split not in frames:
@@ -337,22 +322,7 @@ def create_app(weights, device="auto", load_model=True, behind_proxy=False, wait
 
     @app.get("/api/results")
     def results():
-        tables_path = ROOT / "report" / "figures" / "tables.json"
-        selection = ROOT / "artifacts" / "selection.json"
-        return {
-            "arms": read_csv(ROOT / "artifacts_ablation" / "comparison_arms.csv"),
-            "runs": read_csv(ROOT / "artifacts_ablation" / "comparison_runs.csv"),
-            "contrasts": read_csv(ROOT / "artifacts_ablation" / "comparison_contrasts.csv"),
-            "history": read_csv(ROOT / "artifacts_ablation" / "comparison_history.csv"),
-            "test": (read_csv(ROOT / "artifacts" / "final_test_results.csv") or [None])[0],
-            "selection": json.loads(selection.read_text()) if selection.exists() else None,
-            "tables": json.loads(tables_path.read_text()) if tables_path.exists() else None,
-            "leaderboard": [
-                {"team": team, "spearman": rho, "acc_sd": acc, "official_average": avg, "kind": kind}
-                for team, rho, acc, avg, kind in LEADERBOARD
-            ],
-            "reference": {"human": 0.864, "gpt4o_zero_shot": 0.756},
-        }
+        return results_payload()
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

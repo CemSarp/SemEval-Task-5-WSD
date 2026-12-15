@@ -5,6 +5,7 @@
 [![Transformers](https://img.shields.io/badge/%F0%9F%A4%97%20Transformers-4.49-FFD21E)](https://huggingface.co/docs/transformers)
 [![Task](https://img.shields.io/badge/SemEval--2026-Task%205-6f42c1)](https://aclanthology.org/2026.semeval-1.448/)
 [![Course](https://img.shields.io/badge/Course-CS445%20NLP-2a78d6)](#team)
+[![Live demo](https://img.shields.io/badge/Live%20demo-runs%20in%20your%20browser-1a7f37)](https://cemsarp.github.io/SemEval-Task-5-WSD/)
 
 ## About
 
@@ -12,7 +13,8 @@ How plausible is a meaning of an ambiguous word in a short story? This repositor
 **SemEval-2026 Task 5**. It rates a candidate word sense from 1 to 5 the way human readers do, using
 **DeBERTa-v3-large with LoRA**, narrative marker tokens, a **QuadPool** head and a **SemCor** word-sense pre-training
 stage. It also contains the full experiment record (notebooks with outputs, run artifacts), the final course report
-and a **local web app** for trying the model.
+and a web app for trying the model: **[live demo](https://cemsarp.github.io/SemEval-Task-5-WSD/)** (the model runs
+in your browser, no server) or locally with the full-precision model.
 
 | Result | Spearman | Acc@SD | Official average |
 |---|:---:|:---:|:---:|
@@ -30,7 +32,7 @@ The test score would rank **10th of the 27 teams** on the official leaderboard (
 1. [The task](#the-task)
 2. [How the system works](#how-the-system-works)
 3. [What we found](#what-we-found)
-4. [Try it locally](#try-it-locally)
+4. [Try it: live demo or locally](#try-it-live-demo-or-locally)
 5. [Reproduce the experiments](#reproduce-the-experiments)
 6. [Repository layout](#repository-layout)
 7. [Team](#team)
@@ -166,10 +168,27 @@ More analysis is in the [report](report/Group20_final_report.docx) and [`docs/`]
 
 ---
 
-## Try it locally
+## Try it: live demo or locally
 
-A small web app (FastAPI and a plain HTML/JS page) serves the final model. It runs on Apple-silicon GPUs (MPS), on
-CUDA, or on the CPU.
+**Live demo: https://cemsarp.github.io/SemEval-Task-5-WSD/**
+
+The demo is a static page on GitHub Pages, so it costs nothing to host and has no server to overload. Exploring the
+data and results works straight away. To rate your own stories, press **Download the model**: a 4-bit ONNX copy of the
+final model (433 MB, [on Hugging Face](https://huggingface.co/CemSarp/sense-plausibility-onnx)) is downloaded once,
+saved in the browser and run on your device with ONNX Runtime Web. It uses the GPU through **WebGPU** where available
+(Chrome, Edge, recent Safari; a rating takes well under a second) and falls back to the CPU otherwise. Nothing you type
+leaves the page. The 4-bit copy agrees closely with the full model (correlation 0.99 with the locked test predictions).
+
+```mermaid
+flowchart LR
+    P["GitHub Pages<br/>page + saved predictions + results"] --> B["Your browser"]
+    A["AmbiStory GitHub repo<br/>dev / test stories"] --> B
+    H["Hugging Face<br/>4-bit ONNX model, 433 MB"] -- "on request, stored in the browser" --> B
+    B --> G["ONNX Runtime Web<br/>WebGPU, or WebAssembly on the CPU"]
+```
+
+To run the **full-precision** model locally instead, use the same page with a small FastAPI backend. It runs on
+Apple-silicon GPUs (MPS), on CUDA, or on the CPU.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -189,19 +208,6 @@ The app has four tabs:
 | ![Try a story](docs/images/app_try.jpg) | ![Explore the data](docs/images/app_explore.jpg) |
 | **Experiment results.** Key findings in plain words, the 2×2 experiment, paired contrasts, learning curves, the calibration check, ended vs. open-ended stories and the official leaderboard. Hover for exact numbers. | **How it works.** The whole project on one page: the task, the marked-up input, the model, the two training stages, an interactive Acc@SD example, the test-set protocol and a glossary. |
 | ![Experiment results](docs/images/app_results.jpg) | ![How it works](docs/images/app_guide.jpg) |
-
-### Public deployment (Google Cloud Run)
-
-`deploy/Dockerfile` builds a CPU image that clones this repository at a fixed commit, downloads the released weights
-and bakes in DeBERTa-v3-large and AmbiStory. `scripts/deploy_cloudrun.py` builds it with Cloud Build and deploys a
-public service that scales to zero and is capped at one instance. The app limits requests per IP, bans flooding
-addresses for an hour, caps request size and returns "busy" when too many requests wait for the model
-(`app/guard.py`).
-
-```bash
-gcloud auth login && gcloud config set project <project-id>
-python scripts/deploy_cloudrun.py
-```
 
 ### Model weights
 
@@ -256,8 +262,8 @@ python scripts/make_report_figures.py
 ├── executed/             the same notebooks with all outputs from the GPU runs
 ├── artifacts/            main + test run: selection lock, CSV summaries, figures, dev/test predictions
 ├── artifacts_ablation/   dev-only 2×2 ablation: per-run, per-arm and contrast CSVs, training history
-├── app/                  local web app (FastAPI backend, static UI, inference code)
-├── scripts/              report figures, weight check
+├── app/                  web app: FastAPI backend, static UI, in-browser backend (app/static/local.js)
+├── scripts/              report figures, weight check, ONNX export, static-site build
 ├── report/               final report (.docx) and the figures it uses
 ├── docs/                 reproduction guide, model card, screenshots
 ├── requirements.txt      notebook / scripts environment (app: app/requirements.txt)

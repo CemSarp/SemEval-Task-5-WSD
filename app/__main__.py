@@ -22,11 +22,9 @@ def main():
     parser.add_argument("--no-model", action="store_true", help="browse data and results without loading the model")
     parser.add_argument("--behind-proxy", action="store_true",
                         help="rate-limit by the last X-Forwarded-For hop (set when a reverse proxy such as Hugging Face Spaces is in front)")
-    parser.add_argument("--wait-for-model", action="store_true",
-                        help="load the model before accepting requests (for hosts such as Cloud Run that throttle idle CPU)")
     args = parser.parse_args()
 
-    app = create_app(Path(args.weights), device=args.device, load_model=not args.no_model, behind_proxy=args.behind_proxy, wait_for_model=args.wait_for_model)
+    app = create_app(Path(args.weights), device=args.device, load_model=not args.no_model, behind_proxy=args.behind_proxy)
     print(f"Open http://{args.host}:{args.port}  (the model loads in the background; status is shown in the page)")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 

@@ -32,7 +32,18 @@ function svg(tag, attrs = {}, ...children) {
   return node;
 }
 
+// "server": the Python app (python -m app) answers /api/...; "browser": static hosting, local.js answers instead.
+let MODE = "server";
+async function detectMode() {
+  try {
+    const r = await fetch("/api/status");
+    if (r.ok && (r.headers.get("content-type") || "").includes("json")) return "server";
+  } catch { /* no server */ }
+  return "browser";
+}
+
 async function api(path, body) {
+  if (MODE === "browser") return localApi(path, body);
   const response = await fetch(path, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : undefined);
@@ -113,6 +124,16 @@ async function pollStatus() {
   try {
     const s = await api("/api/status");
     modelReady = s.ready;
+    if (s.browser) {
+      renderModelPanel(s);
+      const idle = !s.ready && !s.loading && !s.error;
+      box.className = `status ${s.ready ? "ready" : s.error ? "error" : idle ? "" : "loading"}`;
+      $(".status-text", box).textContent = s.ready ? `Model ready in your browser · ${s.device}` : s.error ? "Model failed to load"
+        : idle ? (s.cached ? "Model downloaded · not started" : "Model not downloaded") : s.stage;
+      if (s.loading) setTimeout(pollStatus, 400);
+      updateRateButton();
+      return;
+    }
     box.className = `status ${s.ready ? "ready" : s.error ? "error" : "loading"}`;
     $(".status-text", box).textContent = s.ready ? `Model ready · ${s.device}` : s.error ? s.error : `Loading model: ${s.stage}`;
     box.title = s.weights;
@@ -199,8 +220,41 @@ function checkMarker() {
 function updateRateButton() {
   const button = $("#btn-rate");
   button.disabled = !modelReady;
-  $("#rate-hint").textContent = modelReady ? "" : "Waiting for the model to load…";
+  $("#rate-hint").textContent = modelReady ? "" : MODE === "browser" ? "Load the model first (box above)." : "Waiting for the model to load…";
 }
+
+// ---------------------------------------------------------------- in-browser model panel (static hosting only)
+function renderModelPanel(s) {
+  const panel = $("#model-panel");
+  panel.hidden = false;
+  const gpu = "gpu" in navigator;
+  if (s.ready) {
+    panel.className = "card model-panel ready";
+    panel.replaceChildren(el("p", {}, el("b", { text: "The model runs in your browser" }),
+      ` on ${s.device}. Nothing you type leaves this page.`,
+      s.device.startsWith("CPU") ? " The CPU is slower: one rating takes a few seconds, the sentence explanation up to a minute." : ""));
+    return;
+  }
+  const bar = s.loading ? el("div", { class: "progress" }, el("span", { style: `width:${Math.round((s.progress || 0) * 100)}%` })) : null;
+  panel.className = "card model-panel";
+  panel.replaceChildren(
+    el("div", { class: "mp-text" },
+      el("b", { text: "Try the model in your browser" }),
+      el("p", {}, s.cached ? "The model is already saved in this browser, so starting it takes a few seconds. "
+        : `This site has no server: the model (${s.size_mb} MB, 4-bit) is downloaded once from Hugging Face and runs on your own device. `,
+        s.cached ? "" : "Your browser keeps it for the next visit. Browsing the data and results works without it."),
+      el("p", { class: "caption", text: gpu ? "Your browser supports WebGPU, so the model will run on your GPU (fast)."
+        : "No WebGPU in this browser: the model will run on the CPU (slower). Chrome, Edge or a recent Safari use the GPU." }),
+      s.error ? el("p", { class: "error-box", text: s.error }) : null),
+    s.loading ? el("div", { class: "mp-progress" }, bar, el("span", { class: "caption", text: s.stage }))
+      : el("button", { type: "button", class: "btn primary", onclick: startBrowserModel }, s.cached ? "Start the model" : `Download the model (${s.size_mb} MB)`));
+}
+
+function startBrowserModel() {
+  loadModel().then(() => { if (!gpuLike()) $("#f-explain").checked = false; }).catch(() => {}).finally(pollStatus);
+  setTimeout(pollStatus, 50);
+}
+const gpuLike = () => (local.backend || "").startsWith("WebGPU");
 
 const PRESETS = [
   {
@@ -335,7 +389,7 @@ function renderPrediction(res, body, gold) {
     gold ? el("span", {}, el("i", { class: "k-band" }), "Acc@SD tolerance (± max(SD, 1))") : null));
   parts.push(el("details", { class: "model-input" },
     el("summary", { text: "What the model reads" }),
-    ...res.results.map((r) => el("pre", {}, ...markerText(res.narrative), "\n[SEP] ", r.sense, `   (${r.tokens} tokens)`))));
+    ...res.results.map((r) => el("pre", {}, ...markerText(res.narrative), "\n[SEP] ", r.sense, r.tokens ? `   (${r.tokens} tokens)` : ""))));
   out.replaceChildren(...parts);
 }
 
@@ -943,6 +997,10 @@ playground();
 
 // ---------------------------------------------------------------- boot
 setForm({});
-route();
-pollStatus();
+detectMode().then((mode) => {
+  MODE = mode;
+  document.body.dataset.mode = mode;
+  route();
+  pollStatus();
+});
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (resultsLoaded) { resultsLoaded = false; loadResults(); } });
