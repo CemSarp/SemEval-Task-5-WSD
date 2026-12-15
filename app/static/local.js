@@ -87,6 +87,15 @@ async function storeModel(bytes) {
   try { await (await caches.open(CACHE_NAME)).put(MODEL_URL, new Response(bytes)); return true; } catch { return false; }
 }
 
+async function removeStoredModel() {
+  try {
+    const dir = await navigator.storage.getDirectory();
+    for await (const name of dir.keys()) if (name.startsWith("model_q4-")) await dir.removeEntry(name);
+  } catch { /* no OPFS */ }
+  try { await caches.delete(CACHE_NAME); } catch { /* no Cache Storage */ }
+  local.cached = false;
+}
+
 async function modelIsCached() {
   if (local.cached !== null) return local.cached;
   try {

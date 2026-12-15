@@ -102,16 +102,64 @@ function hoverable(node, lines) {
   return node;
 }
 
+// ---------------------------------------------------------------- small tools
+let toastTimer = null;
+function toast(message) {
+  const box = $("#toast");
+  box.textContent = message;
+  box.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove("show"), 2400);
+}
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt("Copy this link", text); }
+}
+const encodeStory = (form) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(
+  [form.homonym, form.precontext, form.sentence, form.ending, form.senses.map((s) => [s.meaning, s.example])]))))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function decodeStory(code) {
+  const b64 = code.replace(/-/g, "+").replace(/_/g, "/");
+  const [homonym, precontext, sentence, ending, senses] = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+  return { homonym, precontext, sentence, ending, senses: senses.map(([meaning, example]) => ({ meaning, example })) };
+}
+const storyLink = (form) => `${location.origin}${location.pathname}#try=${encodeStory(form)}`;
+
+function downloadFile(name, text, type = "text/csv") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = el("a", { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const csvCell = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+
+const HISTORY_KEY = "sense-lab-history-v1";
+function readHistory() { try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { return []; } }
+function saveHistory(form, scores) {
+  const key = encodeStory(form);
+  const items = [{ key, word: form.homonym, sentence: form.sentence, scores, at: Date.now() }, ...readHistory().filter((h) => h.key !== key)].slice(0, 8);
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(items)); } catch { /* storage full or blocked */ }
+  renderHistory();
+}
+function renderHistory() {
+  const items = readHistory();
+  $("#history-card").hidden = !items.length;
+  $("#history").replaceChildren(...items.map((h) => el("li", {}, el("button", {
+    type: "button", onclick: () => { loadShared(h.key); window.scrollTo({ top: 0, behavior: "smooth" }); },
+  }, el("span", {}, el("span", { class: "h-word", text: h.word }), el("span", { class: "h-text", text: h.sentence })),
+    el("span", { class: "h-meta", text: h.scores.map((v, i) => `${"ABCD"[i]} ${v.toFixed(1)}`).join("  ") })))));
+}
+$("#btn-history-clear").addEventListener("click", () => { localStorage.removeItem(HISTORY_KEY); renderHistory(); });
+
 // ---------------------------------------------------------------- 1–5 scale
 const pos = (v) => `${((Math.min(5, Math.max(1, v)) - 1) / 4) * 100}%`;
-function scale({ gold, band, pred, live }) {
+function scale({ gold, band, pred, live, color }) {
   const box = el("div", { class: "scale" }, el("div", { class: "scale-track" }));
   if (gold !== undefined && gold !== null) {
     const lo = Math.max(1, gold - band), hi = Math.min(5, gold + band);
     box.append(el("div", { class: "scale-band", style: `left:${pos(lo)};width:calc(${pos(hi)} - ${pos(lo)})` }));
     box.append(el("div", { class: "scale-gold", style: `left:${pos(gold)}` }));
   }
-  if (pred !== undefined && pred !== null) box.append(el("div", { class: "scale-pred", style: `left:${pos(pred)}` }));
+  if (pred !== undefined && pred !== null) box.append(el("div", { class: "scale-pred", style: `left:${pos(pred)}${color ? `;background:${color}` : ""}` }));
   if (live !== undefined && live !== null) box.append(el("div", { class: "scale-live", style: `left:${pos(live)}` }));
   box.append(el("div", { class: "scale-ticks" }, [1, 2, 3, 4, 5].map((t) => el("span", { text: t }))));
   return box;
@@ -124,6 +172,7 @@ async function pollStatus() {
   try {
     const s = await api("/api/status");
     modelReady = s.ready;
+    if (modelReady && pendingSubmit) { pendingSubmit = false; setTimeout(() => $("#try-form").requestSubmit(), 0); }
     if (s.browser) {
       renderModelPanel(s);
       const idle = !s.ready && !s.loading && !s.error;
@@ -157,7 +206,10 @@ function showTab(name, anchor = null) {
   else window.scrollTo({ top: 0 });
 }
 function route() {
-  const hash = location.hash.slice(1);
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash.startsWith("try=")) { showTab("try"); loadShared(hash.slice(4)); return; }
+  const deep = hash.match(/^explore\/(dev|test)\/(\d+)$/);
+  if (deep) { showTab("explore"); openDeepSetup(deep[1], Number(deep[2])); return; }
   if (TABS.includes(hash)) showTab(hash);
   else if (hash.startsWith("g-")) showTab("guide", hash); // in-page links of the guide
   else showTab("try");
@@ -217,6 +269,19 @@ function checkMarker() {
 ["#f-homonym", "#f-sentence"].forEach((id) => $(id).addEventListener("input", () => { checkMarker(); invalidateGold(); }));
 ["#f-precontext", "#f-ending"].forEach((id) => $(id).addEventListener("input", invalidateGold));
 
+let pendingSubmit = false;
+function loadShared(code) {
+  try {
+    const form = decodeStory(code);
+    exampleGold = null;
+    setForm(form);
+    presetNote = "A shared story. Edit anything and rate again.";
+    if (modelReady) $("#try-form").requestSubmit(); else pendingSubmit = true;
+  } catch {
+    toast("This link could not be read");
+  }
+}
+
 function updateRateButton() {
   const button = $("#btn-rate");
   button.disabled = !modelReady;
@@ -232,7 +297,9 @@ function renderModelPanel(s) {
     panel.className = "card model-panel ready";
     panel.replaceChildren(el("p", {}, el("b", { text: "The model runs in your browser" }),
       ` on ${s.device}. Nothing you type leaves this page.`,
-      s.device.startsWith("CPU") ? " The CPU is slower: one rating takes a few seconds, the sentence explanation up to a minute." : ""));
+      s.device.startsWith("CPU") ? " The CPU is slower: one rating takes a few seconds, the sentence explanation up to a minute." : ""),
+      s.cached ? el("button", { type: "button", class: "btn ghost small", title: "Delete the stored copy; it stays loaded until you close the page",
+        onclick: async () => { await removeStoredModel(); toast(`Removed the stored model (${s.size_mb} MB)`); pollStatus(); } }, `Stored on this device · ${s.size_mb} MB · remove`) : null);
     return;
   }
   const bar = s.loading ? el("div", { class: "progress" }, el("span", { style: `width:${Math.round((s.progress || 0) * 100)}%` })) : null;
@@ -332,6 +399,10 @@ function readForm() {
   };
 }
 
+$("#try-form").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (modelReady) $("#try-form").requestSubmit(); }
+});
+
 $("#try-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = readForm();
@@ -345,6 +416,7 @@ $("#try-form").addEventListener("submit", async (event) => {
     const res = await api("/api/predict", body);
     renderPrediction(res, body, gold);
     renderExplanation(res, body);
+    saveHistory(body, res.results.map((r) => r.score));
     $("#compare-card").hidden = false;
     $("#compare-out").replaceChildren();
   } catch (error) {
@@ -378,7 +450,7 @@ function renderPrediction(res, body, gold) {
         el("div", { class: "result-sense" }, el("span", { class: "tag", style: `background:${cssVar(SENSE_COLORS[i])}`, text: "ABCD"[i] }), sense.meaning,
           sense.example ? el("small", { text: `e.g. “${sense.example}”` }) : null),
         el("div", { class: "score" }, r.score.toFixed(2), el("small", { text: " / 5" }), el("span", { class: "score-word", text: scoreWord(r.score) }))),
-      scale({ pred: r.score, gold: g ? g.average : null, band: g ? Math.max(g.stdev, 1) : 0 }),
+      scale({ pred: r.score, gold: g ? g.average : null, band: g ? Math.max(g.stdev, 1) : 0, color: cssVar(SENSE_COLORS[i]) }),
       g ? el("p", { class: "nums" }, `Human average ${g.average.toFixed(2)} (SD ${g.stdev.toFixed(2)}) · `,
         Math.abs(r.score - g.average) < Math.max(g.stdev, 1) ? el("span", { class: "chip hit", text: "within SD" }) : el("span", { class: "chip miss", text: "outside SD" })) : null,
     ));
@@ -390,6 +462,13 @@ function renderPrediction(res, body, gold) {
   parts.push(el("details", { class: "model-input" },
     el("summary", { text: "What the model reads" }),
     ...res.results.map((r) => el("pre", {}, ...markerText(res.narrative), "\n[SEP] ", r.sense, r.tokens ? `   (${r.tokens} tokens)` : ""))));
+  parts.push(el("div", { class: "result-tools" },
+    el("button", { type: "button", class: "btn small", onclick: () => copyText(storyLink(body), "Link copied: it opens this story and rates it") }, "Copy link to this story"),
+    el("button", { type: "button", class: "btn ghost small", onclick: () => downloadFile(`ratings-${body.homonym || "story"}.csv`, [
+      ["meaning", "definition", "example", "score", "reading", "human_average", "human_sd"].join(","),
+      ...res.results.map((r, i) => [ "ABCD"[i], body.senses[i].meaning, body.senses[i].example, r.score.toFixed(3), scoreWord(r.score),
+        gold && gold[i] ? gold[i].average : "", gold && gold[i] ? gold[i].stdev : ""].map(csvCell).join(",")),
+    ].join("\n")) }, "Download CSV")));
   out.replaceChildren(...parts);
 }
 
@@ -596,6 +675,14 @@ function chartBins(bins) {
   $("#chart-bins").replaceChildren(s);
 }
 
+async function openDeepSetup(which, setupId) {
+  split = which;
+  $$(".seg-btn").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.split === which)));
+  currentSetup = setupId;
+  await loadSetups();
+  openSetup(setupId);
+}
+
 async function openSetup(setupId) {
   currentSetup = setupId;
   $$("#setup-list .setup-item").forEach((b) => b.setAttribute("aria-current", String(Number(b.dataset.setup) === setupId)));
@@ -618,7 +705,10 @@ function renderSetup(data, live = null) {
   view.replaceChildren(
     el("div", { class: "setup-head" },
       el("div", {}, el("h2", { text: data.homonym }), el("p", { class: "nums", text: `${split} setup #${data.setup_id} · saved predictions within tolerance: ${hits}/${rows.length}` })),
-      liveButton),
+      el("div", { class: "form-actions-top" },
+        el("button", { class: "btn ghost small", title: "Copy a link that opens this setup",
+          onclick: () => copyText(`${location.origin}${location.pathname}#explore/${split}/${data.setup_id}`, "Link to this setup copied") }, "Copy link"),
+        liveButton)),
     el("p", { class: "context" }, data.precontext, " ", ...highlight(data.sentence, data.homonym)),
     split === "dev" ? el("p", { class: "note", text: "Saved dev predictions come from the three selection runs, which never saw dev. The live model was refit on train+dev, so its dev scores are in-sample and look better than they would on new data." })
       : el("p", { class: "note", text: "Saved test predictions are the locked one-shot test run (after setup-mean calibration). Live scores are raw model outputs, so they can differ by a small per-setup shift." }),
@@ -997,10 +1087,25 @@ playground();
 
 // ---------------------------------------------------------------- boot
 setForm({});
+renderHistory();
 detectMode().then((mode) => {
   MODE = mode;
   document.body.dataset.mode = mode;
   route();
   pollStatus();
 });
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (resultsLoaded) { resultsLoaded = false; loadResults(); } });
+function redrawCharts() {
+  if (resultsLoaded) { resultsLoaded = false; if (!$("#tab-results").hidden) loadResults(); }
+  const view = overviewCache[split];
+  if (view) renderOverview(view);
+}
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawCharts);
+const THEMES = ["auto", "light", "dark"];
+function applyTheme(theme) {
+  if (theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  $("#btn-theme").textContent = theme[0].toUpperCase() + theme.slice(1);
+  try { theme === "auto" ? localStorage.removeItem("sense-lab-theme") : localStorage.setItem("sense-lab-theme", theme); } catch { /* blocked */ }
+  redrawCharts();
+}
+$("#btn-theme").addEventListener("click", () => applyTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme || "auto") + 1) % 3]));
+$("#btn-theme").textContent = (document.documentElement.dataset.theme || "auto").replace(/^./, (c) => c.toUpperCase());
