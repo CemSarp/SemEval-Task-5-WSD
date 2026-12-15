@@ -3,19 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sense Plausibility Lab</title>
+  <title>Sense Plausibility Lab · SemEval-2026 Task 5</title>
+  <meta name="description" content="Rate how well each meaning of an ambiguous word fits a short story. Group 20's SemEval-2026 Task 5 system, running in your browser.">
+  <meta name="theme-color" content="#f6f2e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111611" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f6f2e8'/%3E%3Cpath d='M6 20h20' stroke='%231d2a22' stroke-width='1.5'/%3E%3Cpath d='M6 16v8M11 18v4M16 18v4M21 18v4M26 16v8' stroke='%231d2a22' stroke-width='1.5'/%3E%3Ccircle cx='21' cy='11' r='3.5' fill='%23d9664e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5/500.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-sans@5/600.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/newsreader@5/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/500.css">
   <link rel="stylesheet" href="static/app.css">
+  <script>try { const t = localStorage.getItem("sense-lab-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">≈</span>
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M2 15h18M2 12v6M6.5 13.5v3M11 13.5v3M15.5 13.5v3M20 12v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="15.5" cy="6" r="3" fill="var(--coral)"/></svg>
+      </span>
       <div>
         <h1>Sense Plausibility Lab</h1>
-        <p class="sub">Group 20 · SemEval-2026 Task 5 · DeBERTa-v3-large + LoRA + QuadPool + SemCor</p>
+        <p class="sub">Group 20 · SemEval-2026 Task 5 · DeBERTa-v3-large, LoRA, QuadPool, SemCor</p>
       </div>
     </div>
     <div class="top-right">
+      <button type="button" class="btn ghost small theme-btn" id="btn-theme" title="Colour theme: follow the system, light or dark">Auto</button>
       <a class="btn ghost small" href="https://github.com/CemSarp/SemEval-Task-5-WSD" target="_blank" rel="noopener">GitHub</a>
       <div id="status" class="status" role="status" aria-live="polite">
         <span class="dot"></span><span class="status-text">Connecting…</span>
@@ -33,9 +47,19 @@
   <main>
     <!-- ============================== TRY ============================== -->
     <section id="tab-try" class="panel" role="tabpanel">
-      <p class="lede">Write a short story that contains an ambiguous word, list the meanings you want to test, and the
-        model rates how well each meaning fits, from <b>1</b> (does not fit) to <b>5</b> (clearly meant).
-        New here? Read <a href="#guide">How it works</a> first.</p>
+      <header class="masthead">
+        <div>
+          <h2>How well does a <em>meaning</em> fit the story?</h2>
+          <p>Write a short story around an ambiguous word and list the meanings you want to compare. The model rates each
+            one from 1 (does not fit) to 5 (clearly meant), the way five human readers did in the AmbiStory dataset.
+            New here? Start with <a href="#guide">How it works</a>.</p>
+        </div>
+        <ul class="facts" aria-label="Key results">
+          <li><span class="fig">0.761</span><span>official test score, scored once (Spearman 0.712, Acc@SD 0.811)</span></li>
+          <li><span class="fig">10 / 27</span><span>teams on the official leaderboard, best encoder-only system</span></li>
+          <li><span class="fig coral">+0.043</span><span>dev gain from the SemCor warm-up stage (95% CI +0.019 to +0.066)</span></li>
+        </ul>
+      </header>
       <div class="card model-panel" id="model-panel" hidden></div>
       <div class="try-grid">
         <form id="try-form" class="card form" autocomplete="off">
@@ -76,6 +100,7 @@
 
           <div class="form-actions">
             <button type="submit" class="btn primary" id="btn-rate">Rate the meanings</button>
+            <span class="kbd" title="Keyboard shortcut">⌘ ↵</span>
             <span class="hint" id="rate-hint"></span>
           </div>
         </form>
@@ -104,6 +129,11 @@
             <label class="field"><span class="label">Other ending 2 <em>(optional)</em></span><textarea id="alt-2" rows="2" maxlength="1000"></textarea></label>
             <button type="button" class="btn small" id="btn-compare">Compare endings</button>
             <div id="compare-out"></div>
+          </div>
+          <div class="card" id="history-card" hidden>
+            <div class="setup-head"><h2>Your recent stories</h2><button type="button" class="btn ghost small" id="btn-history-clear">Clear</button></div>
+            <p class="chart-sub">Kept only in this browser. Click one to load it again.</p>
+            <ul class="history" id="history"></ul>
           </div>
         </div>
       </div>
@@ -335,6 +365,7 @@
   </main>
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <footer class="foot">Live scores are raw model outputs: the full model when you run <code>python -m app</code> locally, a 4-bit
     copy (correlation 0.992 with it) when the model runs in your browser. Saved test scores are the one-shot run.
     Code, notebooks and report: <a href="https://github.com/CemSarp/SemEval-Task-5-WSD">github.com/CemSarp/SemEval-Task-5-WSD</a>.</footer>
