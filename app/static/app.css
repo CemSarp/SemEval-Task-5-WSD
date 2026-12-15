@@ -33,29 +33,30 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
     /* forest night: the same three hues on a deep green-black */
-    --bg: #111611;
-    --surface: #171e18;
-    --surface-2: #1f2820;
-    --border: rgba(236, 231, 218, .10);
+    --bg: #1a201b;
+    --surface: #232b24;
+    --surface-2: #2c362d;
+    --border: rgba(236, 231, 218, .17);
     --ink: #ece7da;
-    --ink-2: #b6b9ab;
-    --muted: #8d9386;
-    --grid: #253026;
+    --ink-2: #cdd0c3;
+    --muted: #a7ad9f;
+    --grid: #354036;
     --accent: #8cbb9b;
     --accent-ink: #0f1610;
     --coral: #e8876f;
     --coral-ink: #f0a28e;
     --series-1: #8cbb9b;
     --series-2: #e8876f;
-    --series-3: #66705f;
-    --band: #2b352c;
+    --series-3: #858f7d;
+    --band: #36423a;
     --good: #86c79c;
-    --good-bg: #1a2b1f;
+    --good-bg: #22382a;
     --bad: #ee917b;
-    --bad-bg: #33201b;
+    --bad-bg: #402822;
     --hl: #4b2c24;
-    --shadow: none;
+    --shadow: 0 0 0 1px rgba(0,0,0,.25), 0 2px 8px rgba(0,0,0,.25);
     --shadow-float: 0 8px 24px rgba(0, 0, 0, .35);
   }
 }
@@ -63,28 +64,28 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   /* forest night: the same three hues on a deep green-black */
-  --bg: #111611;
-  --surface: #171e18;
-  --surface-2: #1f2820;
-  --border: rgba(236, 231, 218, .10);
+  --bg: #1a201b;
+  --surface: #232b24;
+  --surface-2: #2c362d;
+  --border: rgba(236, 231, 218, .17);
   --ink: #ece7da;
-  --ink-2: #b6b9ab;
-  --muted: #8d9386;
-  --grid: #253026;
+  --ink-2: #cdd0c3;
+  --muted: #a7ad9f;
+  --grid: #354036;
   --accent: #8cbb9b;
   --accent-ink: #0f1610;
   --coral: #e8876f;
   --coral-ink: #f0a28e;
   --series-1: #8cbb9b;
   --series-2: #e8876f;
-  --series-3: #66705f;
-  --band: #2b352c;
+  --series-3: #858f7d;
+  --band: #36423a;
   --good: #86c79c;
-  --good-bg: #1a2b1f;
+  --good-bg: #22382a;
   --bad: #ee917b;
-  --bad-bg: #33201b;
+  --bad-bg: #402822;
   --hl: #4b2c24;
-  --shadow: none;
+  --shadow: 0 0 0 1px rgba(0,0,0,.25), 0 2px 8px rgba(0,0,0,.25);
   --shadow-float: 0 8px 24px rgba(0, 0, 0, .35);
 }
 
